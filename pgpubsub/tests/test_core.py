@@ -144,7 +144,7 @@ def test_recover_notifications(pg_connection):
     assert 2 == Notification.objects.count()
     assert 0 == Post.objects.count()
     simulate_listener_does_not_receive_notifications(pg_connection)
-    with patch('pgpubsub.listen.POLL', False):
+    with patch('pgpubsub.listening.worker.POLL', False):
         listen(recover=True)
     pg_connection.poll()
     assert 0 == Notification.objects.count()
@@ -160,7 +160,7 @@ def test_recover_multiple_notifications(pg_connection):
     assert ENTITIES_COUNT == Notification.objects.count()
     assert 0 == Post.objects.count()
     simulate_listener_does_not_receive_notifications(pg_connection)
-    with patch('pgpubsub.listen.POLL', False):
+    with patch('pgpubsub.listening.worker.POLL', False):
         listen(recover=True)
     pg_connection.poll()
     assert 0 == Notification.objects.count()
@@ -187,7 +187,7 @@ def test_recover_notifications_after_exception(pg_connection):
     assert 0 == Post.objects.count()
 
     simulate_listener_does_not_receive_notifications(pg_connection)
-    with patch('pgpubsub.listen.POLL', False):
+    with patch('pgpubsub.listening.worker.POLL', False):
         listen(recover=True)
     pg_connection.poll()
     assert 1 == Notification.objects.count()
@@ -214,7 +214,7 @@ def test_recover_multiple_notifications_after_exception(pg_connection):
     assert 0 == Post.objects.count()
 
     simulate_listener_does_not_receive_notifications(pg_connection)
-    with patch('pgpubsub.listen.POLL', False):
+    with patch('pgpubsub.listening.worker.POLL', False):
         listen(recover=True)
     pg_connection.poll()
     assert BROKEN_COUNT == Notification.objects.count()
