@@ -5,15 +5,46 @@ on: [pull_request]
 jobs:
   unit-test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - python: "3.10"
+            tox: py310-django42
+          - python: "3.11"
+            tox: py311-django52
+          - python: "3.12"
+            tox: py312-django60
+          - python: "3.13"
+            tox: py313-django42
+          - python: "3.13"
+            tox: py313-django52
+          - python: "3.14"
+            tox: py314-django60
+          - python: "3.14"
+            tox: py314-django61
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: django_pgpubsub
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d django_pgpubsub"
+          --health-interval 1s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/django_pgpubsub
     steps:
-      - uses: actions/checkout@v3
-      - name: Start docker container
-        run: docker compose up -d app
-      - name: Copy root pyproject.toml file
-        run: docker compose cp pyproject.toml app:app/pyproject.toml
-      - name: Run tests using bob container
-        run: docker compose exec -T app pytest
-      - name: Check that the help command is working properly
-        run: docker compose exec -T app python manage.py listen -h
-      - name: Stop containers
-        run: docker compose down
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install tox
+        run: python -m pip install tox
+      - name: Run compatibility tests
+        run: tox -e ${{ matrix.tox }}

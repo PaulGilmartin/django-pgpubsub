@@ -9,6 +9,7 @@ from django.conf import settings
 from django.core.management import execute_from_command_line
 from django.db import connection, transaction
 from django.db.models import Func, Value, Q
+from psycopg import Notify
 
 from pgpubsub import process_stored_notifications
 from pgpubsub.channel import (
@@ -18,13 +19,29 @@ from pgpubsub.channel import (
     locate_channel,
     registry,
 )
-from pgpubsub.compatibility import ConnectionWrapper, Notify
 from pgpubsub.listeners import ListenerFilterProvider
 from pgpubsub.models import Notification
 
 logger = logging.getLogger(__name__)
 
 POLL = True
+
+
+class NotificationReceiver:
+    def __init__(self, conn):
+        self.connection = conn
+        self.notifies = []
+        self.connection.add_notify_handler(self._notify_handler)
+
+    def _notify_handler(self, notification):
+        self.notifies.append(notification)
+
+    def poll(self):
+        """Dispatch pending notifications from the socket without executing a query."""
+        self.connection.pgconn.consume_input()
+
+    def stop(self):
+        self.connection.remove_notify_handler(self._notify_handler)
 
 
 def start_listen_in_a_process(
@@ -73,20 +90,20 @@ def listen(
     autorestart_on_failure: bool = True,
     start_method: str = 'spawn',
 ):
-    connection_wrapper = listen_to_channels(channels)
+    receiver = listen_to_channels(channels)
 
     try:
         if recover:
             process_stored_notifications(channels)
-            process_notifications(connection_wrapper)
+            process_notifications(receiver)
 
         logger.info('Listening for notifications... \n')
         while POLL:
-            if select.select([connection_wrapper.connection], [], [], 1) == ([], [], []):
+            if select.select([receiver.connection], [], [], 1) == ([], [], []):
                 pass
             else:
                 try:
-                    process_notifications(connection_wrapper)
+                    process_notifications(receiver)
                 except Exception as e:
                     logger.error(f'Encountered exception {e}', exc_info=e)
                     if autorestart_on_failure:
@@ -95,7 +112,7 @@ def listen(
                         )
                     raise
     finally:
-        connection_wrapper.stop()
+        receiver.stop()
 
 
 def listen_to_channels(channels: Union[List[BaseChannel], List[str]] = None):
@@ -117,13 +134,13 @@ def listen_to_channels(channels: Union[List[BaseChannel], List[str]] = None):
         for channel in channels:
             logger.info(f'Listening on {channel.name()}\n')
             cursor.execute(f'LISTEN {channel.listen_safe_name()};')
-    return ConnectionWrapper(connection.connection)
+    return NotificationReceiver(connection.connection)
 
 
-def process_notifications(connection_wrapper):
-    connection_wrapper.poll()
-    while connection_wrapper.notifies:
-        notification = connection_wrapper.notifies.pop(0)
+def process_notifications(receiver):
+    receiver.poll()
+    while receiver.notifies:
+        notification = receiver.notifies.pop(0)
         with transaction.atomic():
             for processor in [
                 NotificationProcessor,
@@ -131,7 +148,7 @@ def process_notifications(connection_wrapper):
                 NotificationRecoveryProcessor,
             ]:
                 try:
-                    processor = processor(notification, connection_wrapper)
+                    processor = processor(notification, receiver)
                 except InvalidNotificationProcessor:
                     continue
                 else:
@@ -140,10 +157,10 @@ def process_notifications(connection_wrapper):
 
 
 class NotificationProcessor:
-    def __init__(self, notification: Notify, connection_wrapper):
+    def __init__(self, notification: Notify, receiver):
         self.notification = notification
         self.channel_cls, self.callbacks = Channel.get(notification.channel)
-        self.connection_wrapper = connection_wrapper
+        self.receiver = receiver
         self.validate()
 
     def validate(self):
@@ -158,7 +175,7 @@ class NotificationProcessor:
         channel = self.channel_cls.build_from_payload(
             self.notification.payload, self.callbacks)
         channel.execute_callbacks()
-        self.connection_wrapper.poll()
+        self.receiver.poll()
 
 
 class CastToJSONB(Func):

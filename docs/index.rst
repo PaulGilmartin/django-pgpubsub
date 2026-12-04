@@ -51,11 +51,9 @@ Highlights
   which could easily be missed if the ``bulk_create`` method was used).
 
 - **Lightweight Polling**: we make use of the Postgres ``LISTEN/NOTIFY``
-  protocol to have achieve notification polling which uses
-  `no CPU and no database transactions unless there is a message to read. <https://www.psycopg.org/docs/advanced.html#asynchronous-notifications>`__
-  (Note: This is true when using the `psycopg2` library, which is the default. `psycopg3` is supported,
-   but polling incurs a small CPU cost to fetch the notifications.
-   We hope to fix this in the future once `psycopg3` makes it easier to poll for notifications client side).
+  protocol to achieve notification polling without database queries while
+  waiting for messages. Version 2.0 consumes pending protocol input directly
+  from Psycopg 3 instead of executing a dummy ``SELECT 1`` query.
 
 - **Exactly-once notification processing**: ``django-pgpubsub`` can be configured so
   that notifications are processed exactly once. This is achieved by storing
@@ -111,8 +109,9 @@ Quickstart
 Prerequisites
 -------------
 
-Before using this library, you must be running Django 2.2 (or later) on top
-of a (single) PostgreSQL 11 (or later) database.
+Version 2.0.0 requires Python 3.10 or later, Django 4.2 or later, Psycopg
+3.3.9 or later, and django-pgtrigger 4.17.0 or later. See
+:doc:`installation` for the precise tested compatibility matrix.
 
 
 Installing
@@ -120,7 +119,7 @@ Installing
 
 .. code-block::
 
-    pip install django-pgpubsub
+    pip install "django-pgpubsub==2.0.0"
 
 ``django-pgpubsub`` ships with a ``Notification`` model. This table must
 be added to the app's database via the usual django ``migrate`` command.
@@ -132,13 +131,26 @@ Additionally, if we wish to run the ``pgpubsub`` tests, we need to add
 Developing and Contributing
 ---------------------------
 
-If you would like to contribute to this library, you can spin up a development environment
-by running ``docker compose up``.
-This will create two containers, one with a postgres database and one with a
-django application running the ``manage.py listen`` command.
-You can then run the tests by running ``docker compose exec app pytest``.
-Alternatively, if you want to run tests on Pycharm, you should override the ``entrypoint``
-in the ``app`` service of ``docker-compose.yml`` to be ``''``.
+For a quick end-to-end check against disposable PostgreSQL 16:
+
+.. code-block::
+
+    ./smoke_test/run.sh
+
+That script starts PostgreSQL, runs migrations, exercises the
+``AuthorTriggerChannel`` trigger path, and tears the database down.
+
+For the unit suite:
+
+.. code-block::
+
+    export DATABASE_URL=postgres://postgres:postgres@127.0.0.1:55432/django_pgpubsub
+    docker compose --project-name django-pgpubsub-tests -f smoke_test/docker-compose.yml up --detach --wait
+    poetry run pytest
+    docker compose --project-name django-pgpubsub-tests -f smoke_test/docker-compose.yml down --volumes
+
+The legacy ``docker compose up`` workflow remains available for interactive
+listener development with the application container.
 
 
 Minimal Example

@@ -4,7 +4,7 @@ build-backend = "poetry.masonry.api"
 
 [tool.black]
 line-length = 99
-target-version = ['py37']
+target-version = ['py310']
 skip-string-normalization = true
 
 [tool.coverage.run]
@@ -27,19 +27,24 @@ name = "django-pgpubsub"
 packages = [
   { include = "pgpubsub" }
 ]
-version = "1.3.1"
+version = "2.0.0"
 description = "A distributed task processing framework for Django built on top of the Postgres NOTIFY/LISTEN protocol."
 authors = ["Opus 10 Engineering"]
 classifiers = [
   "Intended Audience :: Developers",
   "Operating System :: OS Independent",
   "Programming Language :: Python",
-  "Programming Language :: Python :: 3.7",
-  "Programming Language :: Python :: 3.8",
-  "Programming Language :: Python :: 3.9",
   "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
   "Programming Language :: Python :: 3 :: Only",
   "Framework :: Django",
+  "Framework :: Django :: 4.2",
+  "Framework :: Django :: 5.2",
+  "Framework :: Django :: 6.0",
+  "Framework :: Django :: 6.1",
 ]
 license = "BSD-3-Clause"
 readme = "README.md"
@@ -48,35 +53,35 @@ repository = "https://github.com/Opus10/django-pgpubsub"
 documentation = "https://django-pgpubsub.readthedocs.io"
 
 [tool.poetry.dependencies]
-python = ">=3.7.0,<4"
-django = ">=2"
-django-pgtrigger = ">=4.7.0"
+python = ">=3.10,<4"
+django = ">=4.2"
+django-pgtrigger = ">=4.17.0"
+psycopg = {version = ">=3.3.9,<4", extras = ["binary"]}
 
-[tool.poetry.dev-dependencies]
-black = "21.5b1"
-dj-database-url = "0.5.0"
-flake8 = "3.9.2"
-flake8-bugbear = "22.1.11"
-flake8-comprehensions = "3.8.0"
-flake8-import-order = "0.18.1"
-flake8-logging-format = "0.6.0"
-flake8-mutable = "1.2.0"
+[tool.poetry.group.dev.dependencies]
+black = ">=26.3.1,<27"
+dj-database-url = ">=3.1.2,<4"
+flake8 = ">=7.3.0,<8"
+flake8-bugbear = ">=25.11.29,<26"
+flake8-comprehensions = ">=3.17.0,<4"
+flake8-import-order = ">=0.19.2,<0.20"
+flake8-logging-format = ">=2024.24.12,<2025"
+flake8-mutable = ">=1.2.0,<2"
 git-tidy = "1.1.2"
-packaging = ">=19.2"
+packaging = ">=26,<27"
 pip = "*"
-pre-commit = "2.13.0"
-psycopg2-binary = "2.9.3"
-pytest = "7.0.0"
-pytest-cov = "3.0.0"
+pre-commit = ">=4.5.1,<5"
+pytest = ">=9.0.2,<10"
+pytest-cov = ">=7.0.0,<8"
 pytest-dotenv = "0.5.2"
-pytest-django = "4.5.2"
-pytest-mock = "3.7.0"
-requests = "2.31.0"
-Sphinx = "4.4.0"
-sphinx-rtd-theme = "1.0.0"
+pytest-django = ">=4.12.0,<5"
+pytest-mock = ">=3.15.1,<4"
+requests = ">=2.32.5,<3"
+Sphinx = ">=8.1.3,<9"
+sphinx-rtd-theme = ">=3.1.0,<4"
 temple = "*"
-tox = "3.24.5"
-zipp = "3.4.1"
+tox = ">=4.34.1,<5"
+zipp = ">=3.23.0,<4"
 
 [tool.pytest.ini_options]
 xfail_strict = true

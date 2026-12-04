@@ -56,11 +56,9 @@ Highlights
   which could easily be missed if the ``bulk_create`` method was used).
 
 - **Lightweight Polling**: we make use of the Postgres ``LISTEN/NOTIFY``
-  protocol to have achieve notification polling which uses
-  [no CPU and no database transactions unless there is a message to read.](https://www.psycopg.org/docs/advanced.html#asynchronous-notifications)
-  (Note: This is true when using the `psycopg2` library, which is the default. `psycopg3` is supported,
-   but polling incurs a small CPU cost to fetch the notifications.
-   We hope to fix this in the future once `psycopg3` makes it easier to poll for notifications client side).
+  protocol to achieve notification polling without database queries while
+  waiting for messages. Version 2.0 consumes pending protocol input directly
+  from Psycopg 3 instead of executing a dummy ``SELECT 1`` query.
 
 - **Exactly-once notification processing**: ``django-pgpubsub`` can be configured so
   that notifications are processed exactly once. This is achieved by storing
@@ -86,23 +84,71 @@ Highlights
 Quick start
 ===========
 
+Supported versions
+------------------
+
+``django-pgpubsub`` 2.0.0 supports:
+
+- Python 3.10 through 3.14.
+- Django 4.2, 5.2, 6.0, and 6.1, subject to Django's Python compatibility.
+- Psycopg 3.3.9 or later; Psycopg 2 is not supported.
+- django-pgtrigger 4.17.0 or later.
+- PostgreSQL 16 is covered by the project's automated tests.
+
+The tested combinations are:
+
+- Django 4.2 and 5.2 on Python 3.10 through 3.13.
+- Django 6.0 on Python 3.12 through 3.14.
+- Django 6.1 on Python 3.14.
+
+Version 2.0 reads notifications directly from Psycopg 3's connection socket.
+Polling no longer executes the dummy ``SELECT 1`` query used by version 1.3.1's
+Psycopg 3 integration.
+
 Prerequisites
 -------------
 
-Before using this library, you must be running Django 2.2 (or later) on top
-of a (single) PostgreSQL 11 (or later) database.
+Before using this library, install a supported Python and Django combination
+and connect Django to PostgreSQL using Psycopg 3.
 
 
 Installing
 ----------
 
-    pip install django-pgpubsub
+    pip install "django-pgpubsub==2.0.0"
 
 ``django-pgpubsub`` ships with a ``Notification`` model. This table must
 be added to the app's database via the usual django ``migrate`` command.
 We should also add `pgpubsub` and `pgtrigger` into `INSTALLED_APPS`.
 Additionally, if we wish to run the `pgpubsub` tests, we need to add
 `pgpubsub.tests` into `INSTALLED_APPS` too.
+
+Upgrading from 1.3.1 to 2.0.0
+-----------------------------
+
+Version 2.0.0 is a major release with deliberate compatibility changes:
+
+- Python 3.7–3.9 and Django 2.2–4.1 are no longer supported.
+- Psycopg 2 support has been removed. Replace ``psycopg2`` or
+  ``psycopg2-binary`` with ``psycopg[binary]>=3.3.9``.
+- ``PGPUBSUB_USE_PSYCOPG_V3`` has been removed because Psycopg 3 is now the
+  only supported driver.
+- django-pgtrigger 4.17.0 or later is required.
+- Psycopg 3 notification polling no longer runs ``SELECT 1``. Listener
+  processes consume pending protocol input directly, avoiding a query and
+  transaction for each polling cycle.
+
+Upgrade the dependencies and apply migrations before restarting listeners:
+
+```shell
+pip uninstall psycopg2 psycopg2-binary
+pip install --upgrade "django-pgpubsub==2.0.0" "psycopg[binary]>=3.3.9"
+python manage.py migrate
+```
+
+Applications already using Psycopg 3 and supported Python/Django versions
+should not need code changes. Remove any ``PGPUBSUB_USE_PSYCOPG_V3`` setting
+from deployment configuration.
 
 Minimal Example
 ---------------
@@ -189,6 +235,44 @@ Now whenever an ``Author`` is inserted into our database, our listener process c
 a ``Post`` object referencing that ``Author``:
 
 https://user-images.githubusercontent.com/18212082/165683416-b5cbeca1-ea94-4cd4-a5a1-81751e1b0feb.mov
+
+
+Testing
+=======
+
+This repository includes a Docker-backed smoke test that exercises the trigger
+notification path end to end against PostgreSQL.
+
+```shell
+./smoke_test/run.sh
+```
+
+The ``smoke_test`` directory contains:
+
+- ``docker-compose.yml``: a disposable PostgreSQL 16 service.
+- ``run.sh``: starts PostgreSQL, waits until it is healthy, runs migrations,
+  executes the smoke test, and tears the database down.
+- ``smoke_test.py``: creates an ``Author``, lets the Postgres trigger notify
+  ``AuthorTriggerChannel``, processes the notification, and asserts that the
+  welcome ``Post`` is created.
+
+For the full unit suite against a local PostgreSQL database:
+
+```shell
+export DATABASE_URL=postgres://postgres:postgres@127.0.0.1:55432/django_pgpubsub
+docker compose --project-name django-pgpubsub-tests -f smoke_test/docker-compose.yml up --detach --wait
+poetry run pytest
+docker compose --project-name django-pgpubsub-tests -f smoke_test/docker-compose.yml down --volumes
+```
+
+To exercise the supported Python and Django matrix:
+
+```shell
+export DATABASE_URL=postgres://postgres:postgres@127.0.0.1:55432/django_pgpubsub
+docker compose --project-name django-pgpubsub-tox -f smoke_test/docker-compose.yml up --detach --wait
+poetry run tox
+docker compose --project-name django-pgpubsub-tox -f smoke_test/docker-compose.yml down --volumes
+```
 
 Live Demos
 ==========
