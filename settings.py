@@ -17,3 +17,4 @@ DATABASES['default']['DISABLE_SERVER_SIDE_CURSORS'] = False
 DEFAULT_AUTO_FIELD = 'django.db.models.AutoField'
 
 ALLOWED_HOSTS = ['localhost', '127.0.0.1', '0.0.0.0:8000']
+ROOT_URLCONF = 'pgpubsub.tests.urls'
