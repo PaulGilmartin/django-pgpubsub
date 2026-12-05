@@ -1,3 +1,40 @@
+from collections.abc import AsyncIterator, Iterable
+
+from psycopg import AsyncConnection
+
+from pgpubsub.channel import (
+    BaseChannel,
+    ChannelNotification,
+    ChannelReference,
+    resolve_channels,
+)
+
+
+async def listen_to_channels_async(
+    connection: AsyncConnection,
+    channels: Iterable[ChannelReference] | None = None,
+) -> None:
+    """Subscribe an async psycopg connection to the selected channels."""
+    resolved_channels = resolve_channels(channels)
+
+    async with connection.transaction():
+        async with connection.cursor() as cursor:
+            for channel in resolved_channels:
+                await cursor.execute(f'LISTEN {channel.listen_safe_name()};')
+
+
+async def receive_notifications(
+    connection: AsyncConnection,
+) -> AsyncIterator[ChannelNotification]:
+    """Yield deserialized notifications without blocking the event loop.
+
+    Cancellation propagates to psycopg's async notification generator, which
+    releases its connection lock before this iterator exits.
+    """
+    async for notification in connection.notifies():
+        yield ChannelNotification.from_notify(notification)
+
+
 class NotificationReceiver:
     def __init__(self, conn):
         self.connection = conn

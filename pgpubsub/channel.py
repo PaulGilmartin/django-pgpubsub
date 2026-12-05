@@ -7,7 +7,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from decimal import Decimal
 from pydoc import locate
-from typing import Any, Callable, Dict, List, Optional, Union
+from typing import Any, Callable, Dict, Iterable, List, Optional, TypeAlias, Union
 
 from django.apps import apps
 from django.conf import settings
@@ -19,6 +19,8 @@ from django.db.utils import InternalError
 from psycopg import Notify
 
 registry = defaultdict(list)
+
+ChannelReference: TypeAlias = Union[type['BaseChannel'], str]
 
 
 @dataclass
@@ -299,6 +301,26 @@ def locate_channel(channel):
     if channel is None:
         raise ChannelNotFound()
     return channel
+
+
+def resolve_channels(
+    channels: Optional[Iterable[ChannelReference]] = None,
+) -> List[type[BaseChannel]]:
+    """Resolve channel references to the registered channel classes."""
+    if channels is None:
+        resolved_channels = list(registry)
+    else:
+        requested_channels = [locate_channel(channel) for channel in channels]
+        resolved_channels = [
+            channel
+            for channel in registry
+            if issubclass(channel, tuple(requested_channels))
+        ]
+
+    if not resolved_channels:
+        raise ChannelNotFound()
+
+    return resolved_channels
 
 
 class ChannelNotFound(Exception):

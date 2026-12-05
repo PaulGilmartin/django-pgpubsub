@@ -11,9 +11,7 @@ from psycopg import Connection
 from pgpubsub import process_stored_notifications
 from pgpubsub.channel import (
     BaseChannel,
-    ChannelNotFound,
-    locate_channel,
-    registry,
+    resolve_channels,
 )
 from pgpubsub.listening.processing import process_notifications
 from pgpubsub.listening.receiver import NotificationReceiver
@@ -106,17 +104,7 @@ def listen_to_channels(
     supplied psycopg connection is configured and returned without transferring
     ownership; the caller remains responsible for closing it.
     """
-    if channels is None:
-        channels = registry
-    else:
-        channels = [locate_channel(channel) for channel in channels]
-        channels = {
-            channel: callbacks
-            for channel, callbacks in registry.items()
-            if issubclass(channel, tuple(channels))
-        }
-    if not channels:
-        raise ChannelNotFound()
+    channels = resolve_channels(channels)
 
     # Notifications are started to being delivered only after the transaction commits.
     # Check LISTEN documentation for detailed description.
