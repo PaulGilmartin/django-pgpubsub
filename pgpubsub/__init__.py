@@ -19,4 +19,5 @@ from pgpubsub.listeners import (
 )
 from pgpubsub.notify import notify, process_stored_notifications
 from pgpubsub.listening.streaming import stream_notifications
+from pgpubsub.listening.streaming_listener import StreamingListener
 
