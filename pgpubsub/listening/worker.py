@@ -6,6 +6,7 @@ from typing import List, Optional, Union
 
 from django.core.management import execute_from_command_line
 from django.db import connection, transaction
+from psycopg import Connection
 
 from pgpubsub import process_stored_notifications
 from pgpubsub.channel import (
@@ -95,7 +96,16 @@ def listen(
         receiver.stop()
 
 
-def listen_to_channels(channels: Union[List[BaseChannel], List[str]] = None):
+def listen_to_channels(
+    channels: Union[List[BaseChannel], List[str]] = None,
+    db_connection: Optional[Connection] = None,
+):
+    """Subscribe a database connection to the selected PostgreSQL channels.
+
+    Uses Django's default connection when ``db_connection`` is omitted. A
+    supplied psycopg connection is configured and returned without transferring
+    ownership; the caller remains responsible for closing it.
+    """
     if channels is None:
         channels = registry
     else:
@@ -107,11 +117,20 @@ def listen_to_channels(channels: Union[List[BaseChannel], List[str]] = None):
         }
     if not channels:
         raise ChannelNotFound()
-    cursor = connection.cursor()
+
     # Notifications are started to being delivered only after the transaction commits.
     # Check LISTEN documentation for detailed description.
-    with transaction.atomic():
-        for channel in channels:
-            logger.info(f'Listening on {channel.name()}\n')
-            cursor.execute(f'LISTEN {channel.listen_safe_name()};')
-    return NotificationReceiver(connection.connection)
+    usable_connection = db_connection or connection
+    transaction_context = (
+        db_connection.transaction()
+        if db_connection is not None
+        else transaction.atomic()
+    )
+    with transaction_context:
+        with usable_connection.cursor() as cursor:
+            for channel in channels:
+                logger.info(f'Listening on {channel.name()}\n')
+                cursor.execute(f'LISTEN {channel.listen_safe_name()};')
+
+    raw_connection = db_connection or connection.connection
+    return NotificationReceiver(raw_connection)

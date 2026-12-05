@@ -49,7 +49,8 @@ class NotificationProcessor:
 
     def _execute(self):
         channel = self.channel_cls.build_from_payload(
-            self.notification.payload, self.callbacks
+            self.notification.payload,
+            self.callbacks,
         )
         channel.execute_callbacks()
         self.receiver.poll()

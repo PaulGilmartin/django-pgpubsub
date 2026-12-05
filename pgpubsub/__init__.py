@@ -1,4 +1,9 @@
-from pgpubsub.channel import Channel, TriggerChannel, set_notification_context
+from pgpubsub.channel import (
+    Channel,
+    ChannelNotification,
+    TriggerChannel,
+    set_notification_context,
+)
 from pgpubsub.listeners import (
     listener,
     pre_save_listener,
@@ -13,4 +18,5 @@ from pgpubsub.listeners import (
     ListenerFilterProvider,
 )
 from pgpubsub.notify import notify, process_stored_notifications
+from pgpubsub.listening.streaming import stream_notifications
 

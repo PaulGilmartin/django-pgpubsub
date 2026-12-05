@@ -1,8 +1,6 @@
 import logging
-import multiprocessing
 
 from django.core.management import BaseCommand
-from django.db import connection
 
 from pgpubsub.listen import listen, start_listen_in_a_process
 

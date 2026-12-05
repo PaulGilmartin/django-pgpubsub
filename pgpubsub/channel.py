@@ -16,6 +16,7 @@ from django.core.serializers.json import DjangoJSONEncoder
 from django.db import connection, connections, models
 from django.db.utils import InternalError
 
+from psycopg import Notify
 
 registry = defaultdict(list)
 
@@ -76,6 +77,27 @@ class BaseChannel:
     def execute_callbacks(self):
         for callback in self.callbacks:
             callback(**self.signature)
+
+
+@dataclass(frozen=True)
+class ChannelNotification:
+    channel: type[BaseChannel]
+    payload: Dict[str, Any]
+    raw: Notify
+
+    @classmethod
+    def from_notify(cls, notification: Notify) -> 'ChannelNotification':
+        """Build listener-equivalent payload data from a psycopg notification."""
+        channel_cls, _ = BaseChannel.get(notification.channel)
+        channel = channel_cls.build_from_payload(
+            notification.payload,
+            callbacks=[],
+        )
+        return cls(
+            channel=channel_cls,
+            payload=channel.signature,
+            raw=notification,
+        )
 
 
 @dataclass
