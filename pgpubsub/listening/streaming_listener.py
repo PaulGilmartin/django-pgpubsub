@@ -33,6 +33,14 @@ class StreamingSubscriberOverflow(RuntimeError):
     pass
 
 
+class StreamingListenerStopped(RuntimeError):
+    pass
+
+
+class StreamingListenerFailed(RuntimeError):
+    pass
+
+
 @dataclass(eq=False)
 class _Subscriber:
     channels: frozenset[type[BaseChannel]]
@@ -47,15 +55,25 @@ class StreamingListener:
         channels: Iterable[ChannelReference] | None = None,
         using: str = DEFAULT_DB_ALIAS,
         max_queue_size: int = 100,
+        reconnect_attempts: int = 5,
+        reconnect_delay: float = 0.1,
+        max_reconnect_delay: float = 5.0,
     ):
         if max_queue_size <= 0:
             raise ValueError('max_queue_size must be greater than zero')
+        if reconnect_attempts < 0:
+            raise ValueError('reconnect_attempts cannot be negative')
+        if reconnect_delay < 0 or max_reconnect_delay < reconnect_delay:
+            raise ValueError('Invalid reconnect delay configuration')
 
         self.channels: tuple[type[BaseChannel], ...] = tuple(
             resolve_channels(channels)
         )
         self.using = using
         self.max_queue_size = max_queue_size
+        self.reconnect_attempts = reconnect_attempts
+        self.reconnect_delay = reconnect_delay
+        self.max_reconnect_delay = max_reconnect_delay
         self.state = StreamingListenerState.STOPPED
         self.failure: BaseException | None = None
         self._connection: AsyncConnection | None = None
@@ -68,18 +86,7 @@ class StreamingListener:
             return
 
         self.failure = None
-        django_connection = connections[self.using]
-        connection = await AsyncConnection.connect(
-            **django_connection.get_connection_params()
-        )
-
-        try:
-            await listen_to_channels_async(connection, self.channels)
-        except BaseException:
-            await connection.close()
-            raise
-
-        self._connection = connection
+        await self._connect()
         self.state = StreamingListenerState.RUNNING
         self._receive_task = asyncio.create_task(self._receive())
 
@@ -95,12 +102,12 @@ class StreamingListener:
             except asyncio.CancelledError:
                 pass
 
-        connection = self._connection
-        self._connection = None
-        if connection is not None:
-            await connection.close()
+        await self._close_connection()
 
         self.state = StreamingListenerState.STOPPED
+        self._disconnect_all(
+            StreamingListenerStopped('StreamingListener was stopped')
+        )
 
     @asynccontextmanager
     async def stream(
@@ -163,14 +170,60 @@ class StreamingListener:
             self._subscribers.discard(subscriber)
 
     async def _receive(self) -> None:
+        attempts = 0
+        while True:
+            try:
+                async for notification in receive_notifications(self._connection):
+                    attempts = 0
+                    self._fan_out(notification)
+                raise ConnectionError('PostgreSQL notification stream ended')
+            except asyncio.CancelledError:
+                raise
+            except BaseException as exc:
+                self.failure = exc
+                if attempts >= self.reconnect_attempts:
+                    self.state = StreamingListenerState.FAILED
+                    self._disconnect_all(
+                        StreamingListenerFailed(
+                            'StreamingListener failed and could not reconnect'
+                        )
+                    )
+                    return
+
+                attempts += 1
+                await self._close_connection()
+                delay = min(
+                    self.reconnect_delay * (2 ** (attempts - 1)),
+                    self.max_reconnect_delay,
+                )
+                await asyncio.sleep(delay)
+                try:
+                    await self._connect()
+                except asyncio.CancelledError:
+                    raise
+                except BaseException as reconnect_exc:
+                    self.failure = reconnect_exc
+                    continue
+
+    async def _connect(self) -> None:
+        django_connection = connections[self.using]
+        connection = await AsyncConnection.connect(
+            **django_connection.get_connection_params()
+        )
+
         try:
-            async for notification in receive_notifications(self._connection):
-                self._fan_out(notification)
-        except asyncio.CancelledError:
+            await listen_to_channels_async(connection, self.channels)
+        except BaseException:
+            await connection.close()
             raise
-        except BaseException as exc:
-            self.failure = exc
-            self.state = StreamingListenerState.FAILED
+
+        self._connection = connection
+
+    async def _close_connection(self) -> None:
+        connection = self._connection
+        self._connection = None
+        if connection is not None:
+            await connection.close()
 
     def _fan_out(self, notification: ChannelNotification) -> None:
         for subscriber in tuple(self._subscribers):
@@ -192,3 +245,11 @@ class StreamingListener:
                 'Notification stream disconnected because its queue overflowed'
             )
         )
+
+    def _disconnect_all(self, error: BaseException) -> None:
+        subscribers = tuple(self._subscribers)
+        self._subscribers.clear()
+        for subscriber in subscribers:
+            while not subscriber.queue.empty():
+                subscriber.queue.get_nowait()
+            subscriber.queue.put_nowait(error)
