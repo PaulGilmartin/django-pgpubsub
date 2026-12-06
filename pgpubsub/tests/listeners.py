@@ -1,6 +1,6 @@
 import datetime
 from collections import defaultdict
-from typing import Any, Dict, Optional
+from typing import Any
 
 from django.db.transaction import atomic
 
@@ -40,7 +40,7 @@ def notify_post_owner(model_id: int, model_type: str, **kwargs):
 @atomic
 @pgpubsub.post_insert_listener(AuthorTriggerChannel)
 def create_first_post_for_author(
-        old: Author, new: Author, context: Optional[Dict[str, Any]] = None
+        old: Author, new: Author, context: dict[str, Any] | None = None
 ):
     print(f'Creating first post for {new.name}')
     content = 'Welcome! This is your first post'
@@ -55,7 +55,7 @@ def create_first_post_for_author(
 
 @pgpubsub.post_insert_listener(AuthorTriggerChannel)
 def another_author_trigger(
-        old: Author, new: Author, context: Optional[Dict[str, Any]] = None
+        old: Author, new: Author, context: dict[str, Any] | None = None
 ):
     print(f'Another author trigger')
 

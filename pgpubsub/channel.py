@@ -7,7 +7,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from decimal import Decimal
 from pydoc import locate
-from typing import Any, Callable, Dict, Iterable, List, Optional, TypeAlias, Union
+from typing import Any, Callable, ClassVar, Iterable, TypeAlias
 
 from django.apps import apps
 from django.conf import settings
@@ -18,25 +18,31 @@ from django.db.utils import InternalError
 
 from psycopg import Notify
 
-registry = defaultdict(list)
+Callback: TypeAlias = Callable[..., Any]
+ChannelRegistry: TypeAlias = defaultdict[type['BaseChannel'], list[Callback]]
 
-ChannelReference: TypeAlias = Union[type['BaseChannel'], str]
+registry: ChannelRegistry = defaultdict(list)
+
+ChannelReference: TypeAlias = type['BaseChannel'] | str
 
 
 @dataclass
 class BaseChannel:
     lock_notifications = False
 
-    def __post_init__(self):
-        self.callbacks = []
+    def __post_init__(self) -> None:
+        self.callbacks: list[Callback] = []
 
     @classmethod
-    def name(cls):
-        module_name = inspect.getmodule(cls).__name__
+    def name(cls) -> str:
+        module = inspect.getmodule(cls)
+        if module is None:
+            raise RuntimeError(f'Could not locate module for channel {cls!r}')
+        module_name = module.__name__
         return f'{module_name}.{cls.__name__}'
 
     @classmethod
-    def listen_safe_name(cls):
+    def listen_safe_name(cls) -> str:
         # Postgres LISTEN protocol accepts channel names
         # which are at most 63 characters long.
         model_hash = hashlib.sha1(
@@ -44,39 +50,46 @@ class BaseChannel:
         return f'pgpubsub_{model_hash}'
 
     @classmethod
-    def get(cls, name: str):
+    def get(
+        cls, name: str
+    ) -> tuple[type['BaseChannel'], list[Callback]]:
         for channel_cls, callbacks in registry.items():
             if channel_cls.listen_safe_name() == name:
                 return channel_cls, callbacks
+        raise ChannelNotFound()
 
     @classmethod
-    def register(cls, callback: Callable):
+    def register(cls, callback: Callback) -> None:
         registry[cls].append(callback)
 
     @classmethod
     @abstractmethod
-    def deserialize(cls, payload: Union[Dict, str]):
+    def deserialize(
+        cls, payload: dict[str, Any] | str
+    ) -> dict[str, Any]:
         if isinstance(payload, str):
             payload = json.loads(payload, parse_float=Decimal)
+        if not isinstance(payload, dict):
+            raise TypeError('Notification payload must be a mapping')
         return payload
 
     @classmethod
     def build_from_payload(
         cls,
-        notification_payload: Union[Dict, str],
-        callbacks: List[Callable],
-    ):
+        notification_payload: dict[str, Any] | str,
+        callbacks: list[Callback],
+    ) -> 'BaseChannel':
         deserialized = cls.deserialize(notification_payload)
         channel = cls(**deserialized)
         channel.callbacks.extend(callbacks)
         return channel
 
     @property
-    def signature(self):
+    def signature(self) -> dict[str, Any]:
         return {k: v for k, v in self.__dict__.items()
                 if k in self.__dataclass_fields__}
 
-    def execute_callbacks(self):
+    def execute_callbacks(self) -> None:
         for callback in self.callbacks:
             callback(**self.signature)
 
@@ -84,7 +97,7 @@ class BaseChannel:
 @dataclass(frozen=True)
 class ChannelNotification:
     channel: type[BaseChannel]
-    payload: Dict[str, Any]
+    payload: dict[str, Any]
     raw: Notify
 
     @classmethod
@@ -106,13 +119,15 @@ class ChannelNotification:
 class Channel(BaseChannel):
 
     @classmethod
-    def deserialize(cls, payload: Union[Dict, str]):
+    def deserialize(
+        cls, payload: dict[str, Any] | str
+    ) -> dict[str, Any]:
         payload = super().deserialize(payload)
         serialized_kwargs = payload['kwargs']
         kwargs = {}
         for kwarg_name, val in serialized_kwargs.items():
             deserialized_val = val
-            kwarg_type = cls.__dataclass_fields__[kwarg_name].type
+            kwarg_type: Any = cls.__dataclass_fields__[kwarg_name].type
             origin_type = getattr(kwarg_type, '__origin__', kwarg_type)
             if origin_type is dict:
                 key_type, val_type = kwarg_type.__args__
@@ -129,11 +144,11 @@ class Channel(BaseChannel):
                 deserialized_val, origin_type)
         return kwargs
 
-    def serialize(self):
+    def serialize(self) -> str:
         serialized_kwargs = {}
         for kwarg, val in self.signature.items():
             serialized_val = val
-            kwarg_type = self.__dataclass_fields__[kwarg].type
+            kwarg_type: Any = self.__dataclass_fields__[kwarg].type
             origin_type = getattr(kwarg_type, '__origin__', kwarg_type)
             if origin_type is dict:
                 serialized_val = {
@@ -150,13 +165,13 @@ class Channel(BaseChannel):
         )
 
     @staticmethod
-    def _date_serial(obj):
+    def _date_serial(obj: Any) -> Any:
         if isinstance(obj, (datetime.datetime, datetime.date)):
             return obj.isoformat()
         return obj
 
     @classmethod
-    def _deserialize_arg(cls, arg, arg_type):
+    def _deserialize_arg(cls, arg: Any, arg_type: type[Any]) -> Any:
         if arg_type in (datetime.datetime, datetime.date):
             return arg_type.fromisoformat(arg)
         else:
@@ -166,17 +181,17 @@ class Channel(BaseChannel):
 @dataclass
 class TriggerChannel(BaseChannel):
 
-    model = NotImplementedError
+    model: ClassVar[type[models.Model]]
     old: models.Model
     new: models.Model
-    context: Optional[Dict[str, Any]] = None
+    context: dict[str, Any] | None = None
 
     @classmethod
     def pass_context_to_listeners(cls) -> bool:
         return getattr(settings, 'PGPUBSUB_PASS_CONTEXT_TO_LISTENERS', False)
 
     @property
-    def signature(self):
+    def signature(self) -> dict[str, Any]:
         return {
             k: v for k, v in self.__dict__.items()
             if k in self.__dataclass_fields__ and (
@@ -185,7 +200,9 @@ class TriggerChannel(BaseChannel):
         }
 
     @classmethod
-    def deserialize(cls, payload: Union[Dict, str]):
+    def deserialize(
+        cls, payload: dict[str, Any] | str
+    ) -> dict[str, Any]:
         payload_dict = super().deserialize(payload)
         old_model_data = cls._build_model_serializer_data(payload_dict, state='old')
         new_model_data = cls._build_model_serializer_data(payload_dict, state='new')
@@ -201,19 +218,19 @@ class TriggerChannel(BaseChannel):
             ignorenonexistent=True,
         )
 
-        old = next(old_deserialized_objects, None)
-        if old is not None:
-            old = old.object
-        new = next(new_deserialized_objects, None)
-        if new is not None:
-            new = new.object
+        old_deserialized = next(old_deserialized_objects, None)
+        old = old_deserialized.object if old_deserialized is not None else None
+        new_deserialized = next(new_deserialized_objects, None)
+        new = new_deserialized.object if new_deserialized is not None else None
         fields = {'old': old, 'new': new}
         if cls.pass_context_to_listeners():
             fields['context'] = payload_dict.get('context', {})
         return fields
 
     @classmethod
-    def _build_model_serializer_data(cls, payload: Dict, state: str):
+    def _build_model_serializer_data(
+        cls, payload: dict[str, Any], state: str
+    ) -> list[dict[str, Any]]:
         """Reformat serialized data into shape as expected
         by the Django model deserializer.
         """
@@ -261,7 +278,7 @@ TX_ABORTED_ERROR_MESSAGE = (
 )
 
 def set_notification_context(
-    context: Dict[str, Any], using: Optional[str] = None
+    context: dict[str, Any], using: str | None = None
 ) -> None:
     if using:
         conn = connections[using]
@@ -295,17 +312,19 @@ def set_notification_context(
                 raise
 
 
-def locate_channel(channel):
+def locate_channel(channel: ChannelReference) -> type[BaseChannel]:
     if isinstance(channel, str):
-        channel = locate(channel)
-    if channel is None:
+        located = locate(channel)
+    else:
+        located = channel
+    if not isinstance(located, type) or not issubclass(located, BaseChannel):
         raise ChannelNotFound()
-    return channel
+    return located
 
 
 def resolve_channels(
-    channels: Optional[Iterable[ChannelReference]] = None,
-) -> List[type[BaseChannel]]:
+    channels: Iterable[ChannelReference] | None = None,
+) -> list[type[BaseChannel]]:
     """Resolve channel references to the registered channel classes."""
     if channels is None:
         resolved_channels = list(registry)
@@ -324,5 +343,5 @@ def resolve_channels(
 
 
 class ChannelNotFound(Exception):
-    def __str__(self):
+    def __str__(self) -> str:
         return 'Channel not found!'

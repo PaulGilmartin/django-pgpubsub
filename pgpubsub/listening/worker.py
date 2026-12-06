@@ -2,19 +2,20 @@ import logging
 import multiprocessing
 import select
 import sys
-from typing import List, Optional, Union
+from collections.abc import Iterable
+from typing import Any
 
 from django.core.management import execute_from_command_line
 from django.db import connection, transaction
 from psycopg import Connection
 
-from pgpubsub import process_stored_notifications
 from pgpubsub.channel import (
-    BaseChannel,
+    ChannelReference,
     resolve_channels,
 )
 from pgpubsub.listening.processing import process_notifications
 from pgpubsub.listening.receiver import NotificationReceiver
+from pgpubsub.notify import process_stored_notifications
 
 logger = logging.getLogger(__name__)
 
@@ -22,17 +23,22 @@ POLL = True
 
 
 def start_listen_in_a_process(
-    channels: Union[List[BaseChannel], List[str]] = None,
+    channels: Iterable[ChannelReference] | None = None,
     recover: bool = False,
     autorestart_on_failure: bool = True,
     start_method: str = 'spawn',
-    name: Optional[str] = None,
+    name: str | None = None,
 ) -> multiprocessing.Process:
     connection.close()
     multiprocessing.set_start_method(start_method, force=True)
     logger.info('Restarting process')
     if channels:
-        channels = [c if isinstance(c, str) else c.name() for c in channels]
+        channel_names = [
+            channel if isinstance(channel, str) else channel.name()
+            for channel in channels
+        ]
+    else:
+        channel_names = []
     if start_method == 'fork':
         logger.debug('  using fork')
         process = multiprocessing.Process(
@@ -46,9 +52,9 @@ def start_listen_in_a_process(
             args.append('--recover')
         if not autorestart_on_failure:
             args.append('--no-restart-on-failure')
-        if channels:
+        if channel_names:
             args.append('--channels')
-            args.extend(channels)
+            args.extend(channel_names)
         logger.debug(f'  with {args=}')
         process = multiprocessing.Process(
             name=name, target=execute_from_command_line, args=(args,)
@@ -61,11 +67,11 @@ def start_listen_in_a_process(
 
 
 def listen(
-    channels: Union[List[BaseChannel], List[str]] = None,
+    channels: Iterable[ChannelReference] | None = None,
     recover: bool = False,
     autorestart_on_failure: bool = True,
     start_method: str = 'spawn',
-):
+) -> None:
     receiver = listen_to_channels(channels)
 
     try:
@@ -95,16 +101,16 @@ def listen(
 
 
 def listen_to_channels(
-    channels: Union[List[BaseChannel], List[str]] = None,
-    db_connection: Optional[Connection] = None,
-):
+    channels: Iterable[ChannelReference] | None = None,
+    db_connection: Connection[Any] | None = None,
+) -> NotificationReceiver:
     """Subscribe a database connection to the selected PostgreSQL channels.
 
     Uses Django's default connection when ``db_connection`` is omitted. A
     supplied psycopg connection is configured and returned without transferring
     ownership; the caller remains responsible for closing it.
     """
-    channels = resolve_channels(channels)
+    resolved_channels = resolve_channels(channels)
 
     # Notifications are started to being delivered only after the transaction commits.
     # Check LISTEN documentation for detailed description.
@@ -116,7 +122,7 @@ def listen_to_channels(
     )
     with transaction_context:
         with usable_connection.cursor() as cursor:
-            for channel in channels:
+            for channel in resolved_channels:
                 logger.info(f'Listening on {channel.name()}\n')
                 cursor.execute(f'LISTEN {channel.listen_safe_name()};')
 

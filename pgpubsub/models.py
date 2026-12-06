@@ -1,6 +1,9 @@
-from typing import Type
+from __future__ import annotations
+
+from typing import Any
 
 from django.db import models
+from django.db.models import QuerySet
 
 try:
     from django.db.models import JSONField
@@ -15,16 +18,23 @@ MAX_POSTGRES_CHANNEL_LENGTH = 63
 
 
 class Notification(models.Model):
-    channel = models.CharField(max_length=MAX_POSTGRES_CHANNEL_LENGTH)
+    channel: models.CharField[str, str] = models.CharField(
+        max_length=MAX_POSTGRES_CHANNEL_LENGTH
+    )
     payload = JSONField()
     # The field is made nullable to make sure the addition of the new field is backward
     # compatible. From the version this change is released the field is effectively non
     # nullable as in it always gets a value.
     # After some time the field should be made non nullable here.
-    created_at = models.DateTimeField(auto_now_add=True, null=True)
+    created_at: models.DateTimeField[Any, Any] = models.DateTimeField(
+        auto_now_add=True,
+        null=True,
+    )
     # This is a FK for the migration id but ForeignKey cannot be used as migrations
     # is not a regular table in django, so FK is created manually.
-    db_version = models.IntegerField(null=True)
+    db_version: models.IntegerField[int | None, int | None] = models.IntegerField(
+        null=True
+    )
 
     class Meta:
         triggers = [
@@ -45,7 +55,7 @@ class Notification(models.Model):
         ]
         ordering = ['created_at']
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return (
             f'Notification('
             f'channel={self.channel},'
@@ -56,5 +66,7 @@ class Notification(models.Model):
         )
 
     @classmethod
-    def from_channel(cls, channel: Type[BaseChannel]):
+    def from_channel(
+        cls, channel: type[BaseChannel]
+    ) -> QuerySet['Notification']:
         return cls.objects.filter(channel=channel.listen_safe_name())

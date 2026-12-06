@@ -1,20 +1,28 @@
 import logging
-from typing import Type, Union
+from collections.abc import Iterable
+from typing import Any
 
 from django.db import connection
 from django.db.transaction import atomic
 
-from pgpubsub.channel import locate_channel, Channel, registry
+from pgpubsub.channel import (
+    Channel,
+    ChannelReference,
+    locate_channel,
+    registry,
+)
 
 
 logger = logging.getLogger(__name__)
 
 
 @atomic
-def notify(channel: Union[Type[Channel], str], **kwargs):
+def notify(channel: type[Channel] | str, **kwargs: Any) -> str:
     channel_cls = locate_channel(channel)
-    channel = channel_cls(**kwargs)
-    serialized = channel.serialize()
+    if not issubclass(channel_cls, Channel):
+        raise TypeError('notify() requires a regular Channel')
+    channel_instance = channel_cls(**kwargs)
+    serialized = channel_instance.serialize()
     with connection.cursor() as cursor:
         name = channel_cls.name()
         logger.info(f'Notifying channel {name} with payload {serialized}')
@@ -29,7 +37,9 @@ def notify(channel: Union[Type[Channel], str], **kwargs):
     return serialized
 
 
-def process_stored_notifications(channels=None):
+def process_stored_notifications(
+    channels: Iterable[ChannelReference] | None = None,
+) -> None:
     """Have processes listening to channels process current stored notifications.
 
     This function sends a notification with an empty payload to all listening channels.
@@ -40,16 +50,16 @@ def process_stored_notifications(channels=None):
     down at that point).
     """
     if channels is None:
-        channels = registry
+        resolved_channels = list(registry)
     else:
-        channels = [locate_channel(channel) for channel in channels]
-        channels = {
-            channel: callbacks
-            for channel, callbacks in registry.items()
-            if issubclass(channel, tuple(channels))
-        }
+        requested_channels = [locate_channel(channel) for channel in channels]
+        resolved_channels = [
+            channel
+            for channel in registry
+            if issubclass(channel, tuple(requested_channels))
+        ]
     with connection.cursor() as cursor:
-        lock_channels = [c for c in channels if c.lock_notifications]
+        lock_channels = [c for c in resolved_channels if c.lock_notifications]
         for channel_cls in lock_channels:
             payload = ''
             logger.info(

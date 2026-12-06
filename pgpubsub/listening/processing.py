@@ -1,5 +1,6 @@
 import importlib
 import logging
+from typing import Any
 
 from django.conf import settings
 from django.db import transaction
@@ -8,23 +9,24 @@ from psycopg import Notify
 
 from pgpubsub.channel import Channel
 from pgpubsub.listeners import ListenerFilterProvider
+from pgpubsub.listening.receiver import NotificationReceiver
 from pgpubsub.models import Notification
 
 logger = logging.getLogger(__name__)
 
 
-def process_notifications(receiver):
+def process_notifications(receiver: NotificationReceiver) -> None:
     receiver.poll()
     while receiver.notifies:
         notification = receiver.notifies.pop(0)
         with transaction.atomic():
-            for processor in [
+            for processor_cls in [
                 NotificationProcessor,
                 LockableNotificationProcessor,
                 NotificationRecoveryProcessor,
             ]:
                 try:
-                    processor = processor(notification, receiver)
+                    processor = processor_cls(notification, receiver)
                 except InvalidNotificationProcessor:
                     continue
                 else:
@@ -33,21 +35,25 @@ def process_notifications(receiver):
 
 
 class NotificationProcessor:
-    def __init__(self, notification: Notify, receiver):
-        self.notification = notification
+    def __init__(
+        self,
+        notification: Notify,
+        receiver: NotificationReceiver,
+    ):
+        self.notification: Any = notification
         self.channel_cls, self.callbacks = Channel.get(notification.channel)
         self.receiver = receiver
         self.validate()
 
-    def validate(self):
+    def validate(self) -> None:
         if self.channel_cls.lock_notifications:
             raise InvalidNotificationProcessor
 
-    def process(self):
+    def process(self) -> None:
         logger.info(f'Processing notification for {self.channel_cls.name()}\n')
-        return self._execute()
+        self._execute()
 
-    def _execute(self):
+    def _execute(self) -> None:
         channel = self.channel_cls.build_from_payload(
             self.notification.payload,
             self.callbacks,
@@ -76,11 +82,11 @@ def get_extra_filter() -> Q:
 
 
 class LockableNotificationProcessor(NotificationProcessor):
-    def validate(self):
+    def validate(self) -> None:
         if self.notification.payload == '':
             raise InvalidNotificationProcessor
 
-    def process(self):
+    def process(self) -> None:
         logger.info(f'Processing notification for {self.channel_cls.name()}')
         payload_filter = Q(
             payload=CastToJSONB(Value(self.notification.payload))
@@ -107,11 +113,11 @@ class LockableNotificationProcessor(NotificationProcessor):
 
 
 class NotificationRecoveryProcessor(LockableNotificationProcessor):
-    def validate(self):
+    def validate(self) -> None:
         if self.notification.payload != '':
             raise InvalidNotificationProcessor
 
-    def process(self):
+    def process(self) -> None:
         logger.info(
             f'Processing all notifications for channel {self.channel_cls.name()} \n'
         )

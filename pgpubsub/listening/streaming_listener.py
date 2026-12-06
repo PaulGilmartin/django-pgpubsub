@@ -173,7 +173,10 @@ class StreamingListener:
         attempts = 0
         while True:
             try:
-                async for notification in receive_notifications(self._connection):
+                connection = self._connection
+                if connection is None:
+                    raise ConnectionError('PostgreSQL connection is not open')
+                async for notification in receive_notifications(connection):
                     attempts = 0
                     self._fan_out(notification)
                 raise ConnectionError('PostgreSQL notification stream ended')

@@ -1,4 +1,9 @@
-from asgiref.typing import ASGI3Application
+from asgiref.typing import (
+    ASGI3Application,
+    ASGIReceiveCallable,
+    ASGISendCallable,
+    Scope,
+)
 
 from pgpubsub.listening.streaming_listener import StreamingListener
 
@@ -14,7 +19,12 @@ class StreamingListenerApplication:
         self.application = application
         self.listener = listener
 
-    async def __call__(self, scope, receive, send) -> None:
+    async def __call__(
+        self,
+        scope: Scope,
+        receive: ASGIReceiveCallable,
+        send: ASGISendCallable,
+    ) -> None:
         """Handle one invocation from an ASGI server.
 
         The server supplies ``scope``, ``receive``, and ``send`` according to

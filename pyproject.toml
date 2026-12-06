@@ -22,6 +22,20 @@ exclude_lines = [
 show_missing = true
 fail_under = 100
 
+[tool.mypy]
+python_version = "3.10"
+files = ["pgpubsub"]
+exclude = ["pgpubsub/(tests|migrations)/"]
+strict = true
+
+[[tool.mypy.overrides]]
+module = ["pgpubsub.models"]
+disable_error_code = ["misc"]
+
+[[tool.mypy.overrides]]
+module = ["pgtrigger", "pgtrigger.*"]
+ignore_missing_imports = true
+
 [tool.poetry]
 name = "django-pgpubsub"
 packages = [
@@ -57,6 +71,7 @@ python = ">=3.10,<4"
 django = ">=4.2"
 django-pgtrigger = ">=4.17.0"
 psycopg = {version = ">=3.3.9,<4", extras = ["binary"]}
+pydantic = ">=2,<3"
 
 [tool.poetry.group.dev.dependencies]
 black = ">=26.3.1,<27"
@@ -76,6 +91,8 @@ pytest-cov = ">=7.0.0,<8"
 pytest-dotenv = "0.5.2"
 pytest-django = ">=4.12.0,<5"
 pytest-mock = ">=3.15.1,<4"
+mypy = ">=1.14,<2"
+django-stubs = ">=5.2,<6"
 requests = ">=2.32.5,<3"
 Sphinx = ">=8.1.3,<9"
 sphinx-rtd-theme = ">=3.1.0,<4"

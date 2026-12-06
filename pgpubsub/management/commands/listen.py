@@ -1,4 +1,6 @@
+import argparse
 import logging
+from typing import Any
 
 from django.core.management import BaseCommand
 
@@ -8,7 +10,7 @@ from pgpubsub.listen import listen, start_listen_in_a_process
 class Command(BaseCommand):
     help = 'Listen to the named postgres channel(s) for notifications.'
 
-    def add_arguments(self, parser):
+    def add_arguments(self, parser: argparse.ArgumentParser) -> None:
         parser.add_argument(
             '--channels',
             type=str,
@@ -64,15 +66,18 @@ class Command(BaseCommand):
             help="Provide logging format. Example --logformat '%%(asctime)s %%(levelname)s %%(message)s'",
         )
 
-    def handle(self, *args, **options):
+    def handle(self, *args: Any, **options: Any) -> None:
+        logformat = str(options.get("logformat"))
+        loglevel = str(options.get("loglevel", "info"))
         logging.basicConfig(
-            format=options.get("logformat"), level=options.get("loglevel").upper()
+            format=logformat,
+            level=loglevel.upper(),
         )
         channel_names = options.get('channels')
         processes = options.get('processes') or 1
         recover = options.get('recover', False)
         worker = options.get('worker', False)
-        worker_start_method = options.get('worker_start_method')
+        worker_start_method = str(options.get('worker_start_method', 'spawn'))
         autorestart_on_failure = not options.get('no_restart_on_failure')
         if worker:
             if processes > 1:

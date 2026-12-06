@@ -1,6 +1,5 @@
 from dataclasses import dataclass
 import datetime
-from typing import Dict, List, Set, Tuple
 
 from pgpubsub.channel import Channel
 
@@ -9,7 +8,7 @@ def test_deserialize_1():
     @dataclass
     class MyChannel(Channel):
         arg1: str
-        arg2: Dict[int, int]
+        arg2: dict[int, int]
         default_arg1: float = 0.0
 
     deserialized = _deserialize(MyChannel, arg1='1', arg2={1: 2}, default_arg1=3.4)
@@ -20,7 +19,7 @@ def test_deserialize_1():
 def test_deserialize_2():
     @dataclass
     class MyChannel(Channel):
-        arg1: Dict[str, bool]
+        arg1: dict[str, bool]
         default_arg1: bool = False
         default_arg2: int = 0
 
@@ -35,8 +34,8 @@ def test_deserialize_3():
     @dataclass
     class MyChannel(Channel):
         arg1: datetime.date
-        arg2: Dict[datetime.date, bool]
-        arg3: Dict[str, datetime.datetime]
+        arg2: dict[datetime.date, bool]
+        arg3: dict[str, datetime.datetime]
 
     deserialized = _deserialize(
         MyChannel,
@@ -58,9 +57,9 @@ def test_deserialize_3():
 def test_deserialize_4():
     @dataclass
     class MyChannel(Channel):
-        arg1: List[datetime.date]
-        arg2: Set[float]
-        arg3: Tuple[str]
+        arg1: list[datetime.date]
+        arg2: set[float]
+        arg3: tuple[str]
 
     deserialized = _deserialize(
         MyChannel,

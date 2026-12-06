@@ -1,6 +1,7 @@
 from collections.abc import AsyncIterator, Iterable
+from typing import Any
 
-from psycopg import AsyncConnection
+from psycopg import AsyncConnection, Connection, Notify
 
 from pgpubsub.channel import (
     BaseChannel,
@@ -36,17 +37,17 @@ async def receive_notifications(
 
 
 class NotificationReceiver:
-    def __init__(self, conn):
+    def __init__(self, conn: Connection[Any]):
         self.connection = conn
-        self.notifies = []
+        self.notifies: list[Notify] = []
         self.connection.add_notify_handler(self._notify_handler)
 
-    def _notify_handler(self, notification):
+    def _notify_handler(self, notification: Notify) -> None:
         self.notifies.append(notification)
 
-    def poll(self):
+    def poll(self) -> None:
         """Dispatch pending notifications from the socket without executing a query."""
         self.connection.pgconn.consume_input()
 
-    def stop(self):
+    def stop(self) -> None:
         self.connection.remove_notify_handler(self._notify_handler)
