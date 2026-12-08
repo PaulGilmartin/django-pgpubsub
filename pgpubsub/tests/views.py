@@ -3,7 +3,6 @@ from collections.abc import AsyncIterator
 
 from django.http import HttpRequest, StreamingHttpResponse
 
-from pgpubsub.channel import TriggerPayload
 from pgpubsub.tests.channels import AuthorTriggerChannel
 from pgpubsub.tests.streaming import streaming_listener
 
@@ -13,11 +12,10 @@ async def author_notifications(request: HttpRequest) -> StreamingHttpResponse:
 
     async def events() -> AsyncIterator[str]:
         async with streaming_listener.stream(
-            [AuthorTriggerChannel]
+            AuthorTriggerChannel
         ) as notifications:
             async for notification in notifications:
                 payload = notification.payload
-                assert isinstance(payload, TriggerPayload)
                 data = {
                     'old': (
                         None

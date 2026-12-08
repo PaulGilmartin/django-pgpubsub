@@ -48,6 +48,7 @@ Version 2.0.0 contains the following breaking support changes:
 * Psycopg 2 support has been removed.
 * ``PGPUBSUB_USE_PSYCOPG_V3`` has been removed.
 * django-pgtrigger 4.17.0 or later is required.
+* Channels use typed payloads: see :doc:`typed_payloads_upgrade`.
 
 Upgrade with::
 
@@ -56,6 +57,10 @@ Upgrade with::
     python manage.py migrate
 
 Applications already using Psycopg 3 on a supported Python and Django
-combination should not require application code changes. Remove
+combination do not need changes for the dependency upgrade itself. Remove
 ``PGPUBSUB_USE_PSYCOPG_V3`` from deployment configuration before restarting
 listener processes.
+
+Version 2.0.0 also introduces typed channel payloads, which **do** require
+code changes to channels, ``notify`` calls and listener functions. See
+:doc:`typed_payloads_upgrade` and upgrade everything in one deployment.

@@ -3,6 +3,12 @@
 Exactly Once Messaging
 ======================
 
+.. note::
+
+    This page describes *processing listeners*. Streaming listeners never
+    lock, claim or delete stored notifications: ``lock_notifications`` does not
+    change what they receive. See :ref:`streaming`.
+
 In the default implementation of the Postgres ``LISTEN/NOTIFY`` protocol,
 multiple processes listening to the same channel will result in each process acting upon
 each notification sent through that channel. This behaviour is often undesirable, so

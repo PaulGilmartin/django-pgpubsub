@@ -1,3 +1,4 @@
+import logging
 from collections.abc import AsyncGenerator, Iterable
 from typing import Any
 
@@ -10,6 +11,9 @@ from pgpubsub.channel import (
     Payload,
     resolve_channels,
 )
+
+
+logger = logging.getLogger(__name__)
 
 
 async def listen_to_channels_async(
@@ -34,7 +38,21 @@ async def receive_notifications(
     releases its connection lock before this iterator exits.
     """
     async for notification in connection.notifies():
-        yield ChannelNotification.from_notify(notification)
+        if notification.payload == '':
+            # process_stored_notifications() sends an empty payload to tell
+            # processing listeners to recover stored rows. There is nothing
+            # to stream.
+            continue
+        try:
+            channel_notification = ChannelNotification.from_notify(notification)
+        except Exception:
+            # One bad payload must not take down the shared connection and
+            # every open stream with it.
+            logger.exception(
+                f'Skipping undecodable notification on {notification.channel}'
+            )
+            continue
+        yield channel_notification
 
 
 class NotificationReceiver:

@@ -13,6 +13,10 @@ transactional behaviour to achieve exactly-once messaging, makes
 messaging services, such as
 `Celery <https://docs.celeryq.dev/en/stable/search.html?q=ampq>`__.
 
+Define channels once. Then process their notifications in background listener
+workers, stream them to the web requests which are open right now, or do both.
+See :ref:`listener_modes`.
+
 
 Primary Authors
 ---------------
@@ -55,7 +59,18 @@ Highlights
   waiting for messages. Version 2.0 consumes pending protocol input directly
   from Psycopg 3 instead of executing a dummy ``SELECT 1`` query.
 
-- **Exactly-once notification processing**: ``django-pgpubsub`` can be configured so
+- **Two ways to consume a channel**: *processing listeners* run our python
+  callbacks in ``listen`` worker processes (the Celery-like mode), while
+  *streaming listeners* push live notifications to open ASGI requests, for
+  example as server-sent events, using a single database connection per
+  process. Both can consume the same channel at the same time.
+  See :ref:`listener_modes`.
+
+- **Typed payloads**: every channel declares the type of its payload, so
+  ``notify`` calls and listener functions are checked by ``mypy`` and callbacks
+  receive validated objects instead of loose keyword arguments.
+
+- **Exactly-once notification processing** (processing listeners): ``django-pgpubsub`` can be configured so
   that notifications are processed exactly once. This is achieved by storing
   a copy of each new notification in the database and mandating that a notification
   processor must obtain a postgres lock on that message before processing it.
@@ -65,7 +80,7 @@ Highlights
   concurrent listeners to continue processing incoming messages without waiting
   for lock-release events from other listening processes.
 
-- **Durability and Recovery**: ``django-pgpubsub`` can be configured so that
+- **Durability and Recovery** (processing listeners): ``django-pgpubsub`` can be configured so that
   notifications are stored in the database before they're sent to be processed.
   This allows us to replay any notification which may have been missed by listening
   processes, for example in the event a notification was sent whilst the listening
@@ -85,7 +100,7 @@ Limitations
   AMPQ queue.
 
 - If a message is sent using Postgres' ``NOTIFY`` and no process is listening at that time,
-  the message is lost forever. As explained in the **Durability and Recovery** section above,
+  the message is lost forever. Streaming listeners are always live only: they never replay. As explained in the **Durability and Recovery** section above,
   pgpubsub can easily be configured so that we can replay "lost" messages, but this comes at the
   performance penalty of inserting a row into a table before sending each notification. This is the same
   penalty we must pay if we wish to have concurrent processes listening to the same channel without

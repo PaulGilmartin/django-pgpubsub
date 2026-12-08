@@ -1,6 +1,11 @@
 Listening
 =========
 
+This page is about *processing listeners*: the ``@listener`` functions we have
+defined, run by ``listen`` worker processes. To push notifications to open
+web requests instead, see :ref:`streaming`, and to choose between the two see
+:ref:`listener_modes`.
+
 To have our listener functions listen for
 incoming notifications on their associated channel, we can make use
 of the ``listen`` management command provided by the ``pgpubsub`` library:

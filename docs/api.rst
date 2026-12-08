@@ -21,6 +21,16 @@ Channels
 .. autoclass:: pgpubsub.TriggerChannel
 
 
+Streaming Listeners
+-------------------
+
+.. autoclass:: pgpubsub.StreamingListener
+   :members: start, stop, stream
+
+
+.. autoclass:: pgpubsub.StreamingListenerApplication
+
+
 Listeners
 ---------
 

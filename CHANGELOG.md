@@ -18,6 +18,10 @@
 
 ### Improvements
 
+- Add `StreamingListener` and `StreamingListenerApplication` for streaming
+  live notifications from ASGI processes to open requests, for example as
+  server-sent events. A single-channel `stream(Channel)` yields typed payloads.
+  See "Streaming Listeners" in the documentation.
 - Add type annotations, checked with strict `mypy`.
 - Consume PostgreSQL notifications directly from Psycopg 3 protocol input.
   Listener polling no longer executes a dummy `SELECT 1` query.

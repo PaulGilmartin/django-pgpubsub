@@ -3,6 +3,12 @@
 Recovery
 ========
 
+.. note::
+
+    Recovery is a feature of *processing listeners*. A streaming listener is
+    live only and never replays or reads stored notifications. See
+    :ref:`streaming`.
+
 In the default implementation of the Postgres ``LISTEN/NOTIFY`` protocol, if a notification
 is sent via a channel and no process is listening on that channel at that time, the
 notification is lost forever. As described in the previous section,

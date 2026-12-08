@@ -21,7 +21,13 @@ from pgpubsub.listeners import (
 )
 from pgpubsub.notify import notify, process_stored_notifications
 from pgpubsub.listening.asgi import StreamingListenerApplication
-from pgpubsub.listening.streaming_listener import StreamingListener
+from pgpubsub.listening.streaming_listener import (
+    StreamingListener,
+    StreamingListenerFailed,
+    StreamingListenerNotRunning,
+    StreamingListenerStopped,
+    StreamingSubscriberOverflow,
+)
 
 __all__ = [
     'Channel',
@@ -30,6 +36,10 @@ __all__ = [
     'Payload',
     'StreamingListener',
     'StreamingListenerApplication',
+    'StreamingListenerFailed',
+    'StreamingListenerNotRunning',
+    'StreamingListenerStopped',
+    'StreamingSubscriberOverflow',
     'TriggerChannel',
     'TriggerPayload',
     'listener',

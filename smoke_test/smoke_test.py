@@ -1,4 +1,5 @@
 #!/usr/bin/env python
+import asyncio
 import os
 import select
 import sys
@@ -10,13 +11,36 @@ import django
 
 django.setup()
 
-from django.db import connection
+from asgiref.sync import sync_to_async
+from django.db import connection, connections
 
+from pgpubsub import StreamingListener
 from pgpubsub.listen import listen_to_channels, process_notifications
 from pgpubsub.models import Notification
 from pgpubsub.tests.channels import AuthorTriggerChannel
 import pgpubsub.tests.listeners  # noqa: F401
 from pgpubsub.tests.models import Author, Post
+
+
+async def check_streaming():
+    """A trigger notification reaches a StreamingListener subscriber."""
+    def create_author():
+        try:
+            return Author.objects.create(name='Streamed Author')
+        finally:
+            connections.close_all()
+
+    listener = StreamingListener([AuthorTriggerChannel])
+    await listener.start()
+    try:
+        async with listener.stream(AuthorTriggerChannel) as notifications:
+            await sync_to_async(create_author, thread_sensitive=False)()
+            notification = await asyncio.wait_for(anext(notifications), 10)
+    finally:
+        await listener.stop()
+
+    if notification.payload.new.name != 'Streamed Author':
+        raise RuntimeError(f'Unexpected streamed payload: {notification.payload}')
 
 
 def main():
@@ -43,10 +67,12 @@ def main():
         if Notification.objects.exists():
             raise RuntimeError('Stored notification was not processed')
 
+        asyncio.run(check_streaming())
+
         with connection.cursor() as cursor:
             cursor.execute('SELECT current_database(), version()')
             database, version = cursor.fetchone()
-        print(f'Smoke test passed against {database}: {version}')
+        print(f'Smoke test passed (processing and streaming) against {database}: {version}')
     finally:
         listener.stop()
         connection.close()

@@ -2,7 +2,10 @@ Listeners
 =========
 
 In the ``pgpubsub`` library, a *listener* is the function
-which processes notifications sent through some particular channel.
+which processes notifications sent through some particular channel. More
+precisely, this is a *processing listener*, run by the ``listen`` management
+command. (``pgpubsub`` also has *streaming listeners*, which hand live
+notifications to open web requests: see :ref:`streaming`.)
 
 A listener must be defined in our app's ``listeners.py`` file and must
 be declared using one of the decorators in ``pgpubsub.listen.py``.

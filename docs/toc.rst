@@ -14,9 +14,11 @@ Table of Contents
    :caption: Usage Guide
 
    example_app
+   listener_modes
    channels
    listeners
    listening
+   streaming
    notifications
    exactly_once_messaging
    recovery

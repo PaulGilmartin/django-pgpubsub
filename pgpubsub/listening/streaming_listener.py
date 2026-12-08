@@ -1,8 +1,9 @@
 import asyncio
 from collections.abc import AsyncIterator, Iterable
-from contextlib import asynccontextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
 from enum import Enum
+from typing import Any, overload
 
 from django.db import DEFAULT_DB_ALIAS, connections
 from psycopg import AsyncConnection
@@ -12,6 +13,7 @@ from pgpubsub.channel import (
     ChannelNotification,
     ChannelReference,
     Payload,
+    PayloadType,
     resolve_channels,
 )
 from pgpubsub.listening.receiver import (
@@ -110,13 +112,38 @@ class StreamingListener:
             StreamingListenerStopped('StreamingListener was stopped')
         )
 
-    @asynccontextmanager
-    async def stream(
+    @overload
+    def stream(
+        self,
+        channels: type[BaseChannel[PayloadType]],
+        max_queue_size: int | None = None,
+    ) -> AbstractAsyncContextManager[
+        AsyncIterator[ChannelNotification[PayloadType]]
+    ]:
+        ...
+
+    @overload
+    def stream(
         self,
         channels: Iterable[ChannelReference] | None = None,
         max_queue_size: int | None = None,
-    ) -> AsyncIterator[AsyncIterator[ChannelNotification[Payload]]]:
+    ) -> AbstractAsyncContextManager[
+        AsyncIterator[ChannelNotification[Payload]]
+    ]:
+        ...
+
+    @asynccontextmanager
+    async def stream(
+        self,
+        channels: ChannelReference | Iterable[ChannelReference] | None = None,
+        max_queue_size: int | None = None,
+    ) -> AsyncIterator[AsyncIterator[ChannelNotification[Any]]]:
         """Register a bounded request stream for matching notifications.
+
+        Pass a single channel, for example ``stream(AuthorTriggerChannel)``,
+        and each notification's ``payload`` is typed as that channel's
+        payload. Pass several channels and ``payload`` is typed as ``Payload``;
+        narrow it with ``isinstance``.
 
         1. Validate that the listener is running and resolve the requested channels.
         2. Create and register a bounded, request-local notification queue.
@@ -129,6 +156,8 @@ class StreamingListener:
                 'StreamingListener must be running before opening a stream'
             )
 
+        if isinstance(channels, (type, str)):
+            channels = [channels]
         selected_channels = (
             self.channels
             if channels is None
@@ -154,7 +183,7 @@ class StreamingListener:
         )
         self._subscribers.add(subscriber)
 
-        async def notifications() -> AsyncIterator[ChannelNotification[Payload]]:
+        async def notifications() -> AsyncIterator[ChannelNotification[Any]]:
             while True:
                 # Pause this request task without blocking the event loop.
                 # The background task started by start() asynchronously waits
@@ -187,6 +216,7 @@ class StreamingListener:
                 self.failure = exc
                 if attempts >= self.reconnect_attempts:
                     self.state = StreamingListenerState.FAILED
+                    await self._close_connection()
                     self._disconnect_all(
                         StreamingListenerFailed(
                             'StreamingListener failed and could not reconnect'
@@ -211,9 +241,11 @@ class StreamingListener:
 
     async def _connect(self) -> None:
         django_connection = connections[self.using]
-        connection = await AsyncConnection.connect(
-            **django_connection.get_connection_params()
-        )
+        params = dict(django_connection.get_connection_params())
+        # Django's cursor_factory is a synchronous cursor class, which an
+        # AsyncConnection cannot use.
+        params.pop('cursor_factory', None)
+        connection = await AsyncConnection.connect(**params)
 
         try:
             await listen_to_channels_async(connection, self.channels)
