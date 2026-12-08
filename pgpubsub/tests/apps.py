@@ -5,5 +5,5 @@ class TestsConfig(AppConfig):
     name = 'pgpubsub.tests'
     default_auto_field = 'django.db.models.AutoField'
 
-    def ready(self):
+    def ready(self) -> None:
         import pgpubsub.tests.listeners  # noqa

@@ -1,6 +1,6 @@
 import logging
 from collections.abc import Iterable
-from typing import Any
+from typing import overload
 
 from django.db import connection
 from django.db.transaction import atomic
@@ -9,20 +9,35 @@ from pgpubsub.channel import (
     Channel,
     ChannelReference,
     Payload,
+    PayloadType,
     locate_channel,
-    registry,
+    resolve_channels,
 )
 
 
 logger = logging.getLogger(__name__)
 
 
+@overload
+def notify(channel: type[Channel[PayloadType]], payload: PayloadType) -> str:
+    ...
+
+
+@overload
+def notify(channel: str, payload: Payload) -> str:
+    ...
+
+
 @atomic
-def notify(channel: type[Channel[Payload]] | str, **kwargs: Any) -> str:
+def notify(channel: ChannelReference, payload: Payload) -> str:
+    """Publish a payload to a regular channel.
+
+    The payload must be an instance of the channel's ``payload_type``.
+    """
     channel_cls = locate_channel(channel)
     if not issubclass(channel_cls, Channel):
         raise TypeError('notify() requires a regular Channel')
-    channel_instance = channel_cls(**kwargs)
+    channel_instance = channel_cls(payload)
     serialized = channel_instance.serialize()
     with connection.cursor() as cursor:
         name = channel_cls.name()
@@ -50,15 +65,7 @@ def process_stored_notifications(
     attempted to notify a listener (e.g. if all listeners happened to be
     down at that point).
     """
-    if channels is None:
-        resolved_channels = list(registry)
-    else:
-        requested_channels = [locate_channel(channel) for channel in channels]
-        resolved_channels = [
-            channel
-            for channel in registry
-            if issubclass(channel, tuple(requested_channels))
-        ]
+    resolved_channels = resolve_channels(channels)
     with connection.cursor() as cursor:
         lock_channels = [c for c in resolved_channels if c.lock_notifications]
         for channel_cls in lock_channels:

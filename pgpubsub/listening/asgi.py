@@ -1,5 +1,7 @@
+from collections.abc import Awaitable
+from typing import Callable
+
 from asgiref.typing import (
-    ASGI3Application,
     ASGIReceiveCallable,
     ASGISendCallable,
     Scope,
@@ -13,9 +15,12 @@ class StreamingListenerApplication:
 
     def __init__(
         self,
-        application: ASGI3Application,
+        # Any ASGI application, such as get_asgi_application(). Frameworks
+        # annotate their scope and message parameters with their own looser
+        # types, so a strict asgiref callable type would reject them.
+        application: Callable[..., Awaitable[None]],
         listener: StreamingListener,
-    ):
+    ) -> None:
         self.application = application
         self.listener = listener
 

@@ -244,4 +244,4 @@ def test_persistent_notification_has_a_db_version(pg_connection, tx_start_time):
     Media.objects.create(name='avatar.jpg', content_type='image/png', size=15000)
     assert 1 == len(pg_connection.notifies)
     stored_notification = Notification.from_channel(channel=MediaTriggerChannel).get()
-    assert stored_notification.db_version == latest_app_migration.id
+    assert stored_notification.db_version == latest_app_migration.id  # type: ignore[attr-defined]

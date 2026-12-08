@@ -95,7 +95,7 @@ def test_deserialize_4():
 
 
 def test_regular_channel_preserves_kwargs_envelope():
-    serialized = ChannelOne(arg1='1', arg2={1: 2}).serialize()
+    serialized = ChannelOne(PayloadOne(arg1='1', arg2={1: 2})).serialize()
 
     assert json.loads(serialized) == {
         'kwargs': {
@@ -113,5 +113,5 @@ def test_regular_channel_requires_payload_type():
 
 
 def _deserialize(channel_cls, **kwargs):
-    serialized = channel_cls(**kwargs).serialize()
+    serialized = channel_cls(channel_cls.payload_type(**kwargs)).serialize()
     return channel_cls.deserialize(serialized).model_dump()

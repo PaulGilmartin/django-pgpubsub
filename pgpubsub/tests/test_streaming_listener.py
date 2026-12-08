@@ -1,5 +1,6 @@
 import asyncio
 import datetime
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -14,7 +15,11 @@ from pgpubsub.listening.streaming_listener import (
     StreamingListenerStopped,
     StreamingSubscriberOverflow,
 )
-from pgpubsub.tests.channels import MediaTriggerChannel, PostReads
+from pgpubsub.tests.channels import (
+    MediaTriggerChannel,
+    PostReads,
+    PostReadsPayload,
+)
 
 
 def test_streaming_listener_start_and_stop_are_idempotent():
@@ -54,7 +59,8 @@ def test_streaming_listener_start_and_stop_are_idempotent():
             await listener.stop()
 
         connection.close.assert_awaited_once_with()
-        assert listener.state is StreamingListenerState.STOPPED
+        # mypy narrows the state to RUNNING from the assertion above.
+        assert listener.state is StreamingListenerState.STOPPED  # type: ignore[comparison-overlap]
 
     asyncio.run(run())
 
@@ -88,7 +94,7 @@ def test_stop_wakes_waiting_subscribers():
             await receive_started.wait()
 
             async with listener.stream() as notifications:
-                waiting = asyncio.create_task(anext(notifications))
+                waiting = asyncio.ensure_future(anext(notifications))
                 await asyncio.sleep(0)
                 await listener.stop()
 
@@ -186,7 +192,7 @@ def test_terminal_failure_wakes_waiting_subscribers():
             await receive_started.wait()
 
             async with listener.stream() as notifications:
-                waiting = asyncio.create_task(anext(notifications))
+                waiting = asyncio.ensure_future(anext(notifications))
                 release_failure.set()
 
                 with pytest.raises(StreamingListenerFailed):
@@ -200,8 +206,8 @@ def test_terminal_failure_wakes_waiting_subscribers():
 
 def test_streaming_listener_fans_out_to_every_subscriber():
     listener = StreamingListener([PostReads])
-    first = asyncio.Queue()
-    second = asyncio.Queue()
+    first: asyncio.Queue[Any] = asyncio.Queue()
+    second: asyncio.Queue[Any] = asyncio.Queue()
     first_subscriber = MagicMock()
     first_subscriber.channels = {PostReads}
     first_subscriber.queue = first
@@ -242,6 +248,7 @@ def test_streaming_listener_records_receive_failure():
         ):
             connections['default'].get_connection_params.return_value = {}
             await listener.start()
+            assert listener._receive_task is not None
             await listener._receive_task
 
             assert listener.state is StreamingListenerState.FAILED
@@ -260,8 +267,10 @@ def test_stream_filters_channels_and_cleans_up_on_exit():
             Notify(
                 PostReads.listen_safe_name(),
                 PostReads(
-                    model_id=1,
-                    date=datetime.date(2026, 12, 5),
+                    PostReadsPayload(
+                        model_id=1,
+                        date=datetime.date(2026, 12, 5),
+                    )
                 ).serialize(),
                 123,
             )

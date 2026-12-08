@@ -1,8 +1,10 @@
-from __future__ import unicode_literals
+from __future__ import annotations
 
 import datetime
 
 from django.contrib.auth.models import User
+from typing import Any
+
 from django.db import models
 
 from pgpubsub.notify import notify
@@ -37,16 +39,18 @@ class Post(models.Model):
     author = models.ForeignKey(
         Author, null=True, on_delete=models.SET_NULL, related_name='entries'
     )
-    files = models.ManyToManyField('Media')
+    files: models.ManyToManyField[Media, Any] = models.ManyToManyField('Media')
     rating = models.DecimalField(null=True, decimal_places=20, max_digits=40)
 
     @classmethod
     def fetch(cls, post_id):
+        # Imported here because the channels module imports these models.
+        from pgpubsub.tests.channels import PostReads, PostReadsPayload
+
         post = cls.objects.get(pk=post_id)
         notify(
-            'pgpubsub.tests.channels.PostReads',
-            model_id=post_id,
-            date=datetime.date.today(),
+            PostReads,
+            PostReadsPayload(model_id=post_id, date=datetime.date.today()),
         )
         return post
 

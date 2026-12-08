@@ -1,5 +1,5 @@
 from functools import wraps
-from typing import Any, Callable, cast, Protocol, TypeVar
+from typing import Any, Callable, cast, overload, Protocol, TypeVar
 
 import pgtrigger
 from django.db.models import Q
@@ -10,25 +10,41 @@ from pgpubsub.channel import (
     ChannelReference,
     Channel,
     Payload,
+    PayloadType,
     TriggerChannel,
 )
 
 CallbackT = TypeVar('CallbackT', bound=Callable[..., Any])
+ResultType = TypeVar('ResultType')
 
 
+@overload
 def listener(
-    channel: type[Channel[Payload]] | str,
-) -> Callable[[CallbackT], CallbackT]:
+    channel: type[Channel[PayloadType]],
+) -> Callable[
+    [Callable[[PayloadType], ResultType]],
+    Callable[[PayloadType], ResultType],
+]:
+    ...
+
+
+@overload
+def listener(channel: str) -> Callable[[CallbackT], CallbackT]:
+    ...
+
+
+def listener(channel: ChannelReference) -> Callable[[Any], Any]:
+    """Register a callback that receives the channel's payload object."""
     channel_cls = cast(type[Channel[Payload]], locate_channel(channel))
     if not issubclass(channel_cls, Channel):
         raise TypeError('listener() requires a regular Channel')
 
-    def _listen(callback: CallbackT) -> CallbackT:
+    def _listen(callback: Callable[[Any], Any]) -> Callable[[Any], Any]:
         channel_cls.register(callback)
         @wraps(callback)
-        def wrapper(*args: Any, **kwargs: Any) -> Any:
-            return callback(*args, **kwargs)
-        return wrapper  # type: ignore[return-value]
+        def wrapper(payload: Any) -> Any:
+            return callback(payload)
+        return wrapper
     return _listen
 
 

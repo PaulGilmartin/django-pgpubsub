@@ -1,5 +1,8 @@
 import asyncio
+from typing import cast
 from unittest.mock import AsyncMock
+
+from asgiref.typing import Scope
 
 from pgpubsub.listening.asgi import StreamingListenerApplication
 
@@ -23,7 +26,7 @@ def test_streaming_listener_application_handles_lifespan():
         async def send(message):
             sent.append(message)
 
-        await wrapped({'type': 'lifespan'}, receive, send)
+        await wrapped(cast(Scope, {'type': 'lifespan'}), receive, send)
 
         listener.start.assert_awaited_once_with()
         listener.stop.assert_awaited_once_with()
@@ -41,7 +44,7 @@ def test_streaming_listener_application_delegates_http():
         application = AsyncMock()
         listener = AsyncMock()
         wrapped = StreamingListenerApplication(application, listener)
-        scope = {'type': 'http'}
+        scope = cast(Scope, {'type': 'http'})
         receive = AsyncMock()
         send = AsyncMock()
 
@@ -68,7 +71,7 @@ def test_streaming_listener_application_reports_startup_failure():
         async def send(message):
             sent.append(message)
 
-        await wrapped({'type': 'lifespan'}, receive, send)
+        await wrapped(cast(Scope, {'type': 'lifespan'}), receive, send)
 
         assert sent == [
             {

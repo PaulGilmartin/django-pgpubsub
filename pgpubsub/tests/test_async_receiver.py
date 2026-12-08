@@ -10,7 +10,7 @@ from pgpubsub.listening.receiver import (
     listen_to_channels_async,
     receive_notifications,
 )
-from pgpubsub.tests.channels import PostReads
+from pgpubsub.tests.channels import PostReads, PostReadsPayload
 
 
 def test_resolve_channels_resolves_registered_channel_classes_and_names():
@@ -48,7 +48,9 @@ def test_receive_notifications_yields_channel_notifications():
     async def run():
         raw = Notify(
             PostReads.listen_safe_name(),
-            PostReads(model_id=1, date=datetime.date(2026, 12, 5)).serialize(),
+            PostReads(
+                PostReadsPayload(model_id=1, date=datetime.date(2026, 12, 5))
+            ).serialize(),
             123,
         )
         release = asyncio.Event()
@@ -65,6 +67,7 @@ def test_receive_notifications_yields_channel_notifications():
         await notifications.aclose()
 
         assert notification.channel is PostReads
+        assert isinstance(notification.payload, PostReadsPayload)
         assert notification.payload.model_id == 1
         assert notification.raw is raw
 

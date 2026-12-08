@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncGenerator, Iterable
 from typing import Any
 
 from psycopg import AsyncConnection, Connection, Notify
@@ -27,7 +27,7 @@ async def listen_to_channels_async(
 
 async def receive_notifications(
     connection: AsyncConnection,
-) -> AsyncIterator[ChannelNotification[Payload]]:
+) -> AsyncGenerator[ChannelNotification[Payload], None]:
     """Yield deserialized notifications without blocking the event loop.
 
     Cancellation propagates to psycopg's async notification generator, which

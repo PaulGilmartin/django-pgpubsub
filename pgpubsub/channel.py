@@ -25,9 +25,6 @@ ChannelRegistry: TypeAlias = defaultdict[type[Any], list[Callback]]
 
 registry: ChannelRegistry = defaultdict(list)
 
-ChannelReference: TypeAlias = type[Any] | str
-
-
 class Payload(BaseModel):
     """Immutable base model for notification payload schemas."""
 
@@ -46,7 +43,14 @@ class BaseChannel(Generic[PayloadType]):
     payload_type: ClassVar[type[Payload]]
     lock_notifications = False
 
-    def __init__(self) -> None:
+    def __init__(self, payload: PayloadType) -> None:
+        if not isinstance(payload, self.payload_type):
+            raise TypeError(
+                f'{type(self).__name__} requires a '
+                f'{self.payload_type.__name__}, '
+                f'got {type(payload).__name__}'
+            )
+        self.payload: PayloadType = payload
         self.callbacks: list[Callback] = []
 
     @classmethod
@@ -102,14 +106,9 @@ class BaseChannel(Generic[PayloadType]):
     ) -> BaseChannel[PayloadType]:
         """Build a channel instance carrying deserialized notification data."""
 
-    @property
-    @abstractmethod
-    def signature(self) -> dict[str, Any]:
-        """Return callback keyword arguments for this notification."""
-
     def execute_callbacks(self) -> None:
         for callback in self.callbacks:
-            callback(**self.signature)
+            callback(self.payload)
 
 
 @dataclass(frozen=True)
@@ -140,24 +139,6 @@ class Channel(BaseChannel[PayloadType], Generic[PayloadType]):
                 'as payload_type'
             )
 
-    def __init__(
-        self,
-        payload: PayloadType | None = None,
-        **kwargs: Any,
-    ) -> None:
-        super().__init__()
-        if payload is None:
-            self.payload = self.payload_type(**kwargs)
-        elif kwargs:
-            raise TypeError('Pass either a payload object or field values')
-        elif not isinstance(payload, self.payload_type):
-            raise TypeError(
-                f'Expected {self.payload_type.__name__}, '
-                f'got {type(payload).__name__}'
-            )
-        else:
-            self.payload = payload
-
     @classmethod
     def deserialize(
         cls, payload: dict[str, Any] | str
@@ -175,10 +156,6 @@ class Channel(BaseChannel[PayloadType], Generic[PayloadType]):
         channel = cls(cls.deserialize(notification_payload))
         channel.callbacks.extend(callbacks)
         return channel
-
-    @property
-    def signature(self) -> dict[str, Any]:
-        return self.payload.model_dump()
 
     def serialize(self) -> str:
         """Serialize while preserving the historical notification envelope."""
@@ -224,14 +201,6 @@ class TriggerChannel(
             ),
         )
 
-    def __init__(self, payload: TriggerPayload[ModelType]) -> None:
-        super().__init__()
-        if not isinstance(payload, TriggerPayload):
-            raise TypeError(
-                f'Expected TriggerPayload, got {type(payload).__name__}'
-            )
-        self.payload = payload
-
     @classmethod
     def deserialize(
         cls, payload: dict[str, Any] | str
@@ -254,18 +223,6 @@ class TriggerChannel(
     @classmethod
     def pass_context_to_listeners(cls) -> bool:
         return getattr(settings, 'PGPUBSUB_PASS_CONTEXT_TO_LISTENERS', False)
-
-    @property
-    def signature(self) -> dict[str, Any]:
-        """Keep callback keyword arguments until callbacks take one payload."""
-        values: dict[str, Any] = {
-            'old': self.payload.old,
-            'new': self.payload.new,
-        }
-        if self.pass_context_to_listeners():
-            context = self.payload.context
-            values['context'] = {} if context is None else context
-        return values
 
     @classmethod
     def _deserialize_trigger_payload(
@@ -291,8 +248,8 @@ class TriggerChannel(
         new_deserialized = next(new_deserialized_objects, None)
         new = new_deserialized.object if new_deserialized is not None else None
         fields: dict[str, Any] = {'old': old, 'new': new}
-        if 'context' in payload_dict:
-            fields['context'] = payload_dict['context']
+        if cls.pass_context_to_listeners():
+            fields['context'] = payload_dict.get('context', {})
         return fields
 
     @classmethod
@@ -350,15 +307,9 @@ def channel_notification_from_notify(
         notification.payload,
         callbacks=[],
     )
-    if isinstance(channel, (Channel, TriggerChannel)):
-        payload = channel.payload
-    else:
-        raise TypeError(
-            f'Cannot build a notification for {type(channel).__name__}'
-        )
     return ChannelNotification(
         channel=channel_cls,
-        payload=payload,
+        payload=channel.payload,
         raw=notification,
     )
 
@@ -400,6 +351,9 @@ def set_notification_context(
                 return
             else:
                 raise
+
+
+ChannelReference: TypeAlias = type[BaseChannel[Any]] | str
 
 
 def locate_channel(channel: ChannelReference) -> type[BaseChannel[Payload]]:
