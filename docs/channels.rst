@@ -2,8 +2,8 @@ Channels
 ========
 
 Channels are the medium through which messages are sent.
-A channel is defined as a dataclass, where the dataclass fields define the accepted
-notification payload. A channel must subclass one of the ``pgpubsub.channel.Channel`` or
+A channel declares the type of the notification payload it carries.
+A channel must subclass one of the ``pgpubsub.channel.Channel`` or
 ``pgpubsub.channel.TriggerChannel`` classes, where the latter should be used when a
 postgres-trigger is used as the notifying event and the former when it is not.
 Channels must be declared in your app's ``channels.py`` file.
@@ -13,31 +13,34 @@ The ``Channel`` class
 ---------------------
 
 For our first example, the data required to update the aforementioned post-reads-per-day cache
-is a date and a ``Post`` id. This payload defines the fields of our first channel dataclass,
-through which notifications will be sent to update the post-reads-per-day cache. Since we
-do not use a trigger here, our channel should inherit from ``pgpubsub.channel.Channel``:
-
+is a date and a ``Post`` id. We declare this payload as a subclass of
+``pgpubsub.channel.Payload`` (a frozen `Pydantic <https://docs.pydantic.dev/>`__
+model), and bind it to a channel by parametrising ``Channel`` with the payload
+class and setting ``payload_type``. Since we do not use a trigger here, our
+channel should inherit from ``pgpubsub.channel.Channel``:
 
 .. code-block:: python
 
     # channels.py
-    from dataclasses import dataclass
     import datetime
 
-    from pgpubsub.channel import Channel
+    from pgpubsub.channel import Channel, Payload
 
 
-    @dataclass
-    class PostReads(Channel):
+    class PostReadsPayload(Payload):
         model_id: int
         date: datetime.date
 
 
-Note the accepted dataclass field types for classes inheriting from
-``Channel`` are iterables (lists, tuples, dicts, sets) of:
+    class PostReads(Channel[PostReadsPayload]):
+        payload_type = PostReadsPayload
 
-* python primitive types
-* (naive) ``datetime.date`` objects
+
+Payload fields can use any type Pydantic can serialize to JSON, for example
+python primitives, ``datetime.date`` objects and lists, tuples or dicts of
+those. A ``notify`` call whose payload is not an instance of the channel's
+``payload_type`` is rejected by type checkers and raises ``TypeError`` at
+runtime.
 
 
 The ``TriggerChannel`` class
@@ -50,31 +53,29 @@ also in our apps ``channels.py`` module):
 
 .. code-block:: python
 
-    from dataclasses import dataclass
-
     from pgpubsub.channel import TriggerChannel
     from pgpubsub.tests.models import Author
 
 
-    @dataclass
-    class AuthorTriggerChannel(TriggerChannel):
+    class AuthorTriggerChannel(TriggerChannel[Author]):
         model = Author
 
 
 Note that the key difference between this and the previous example is that
-this channel inherits from ``TriggerChannel``, which defines the payload for
-all trigger-based notifications:
+this channel inherits from ``TriggerChannel``, parametrised with the model, and
+that we do not declare a payload. The payload of every trigger-based
+notification is a ``pgpubsub.channel.TriggerPayload`` whose ``old`` and ``new``
+fields are bound to the channel's model:
 
 .. code-block:: python
 
-    @dataclass
-    class TriggerChannel(_Channel):
-        model = NotImplementedError
-        old: django.db.models.Model
-        new: django.db.models.Model
+    class TriggerPayload(Payload, Generic[ModelType]):
+        old: ModelType | None
+        new: ModelType | None
+        context: dict | None = None
 
 
-Here the ``old`` and ``new`` parameters are the (unsaved) versions of what the
+Here the ``old`` and ``new`` fields are the (unsaved) versions of what the
 trigger invoking instance looked like before and after the trigger was invoked.
 These objects are built by passing in the trigger notification payload through
 Django's model `deserializers <https://docs.djangoproject.com/en/4.1/topics/serialization/>`__.

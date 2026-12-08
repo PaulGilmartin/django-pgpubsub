@@ -164,18 +164,15 @@ does not use a postgres trigger, can be found in the
 **Define a Channel**
 
 Channels are the medium through which we send notifications.
-We define our channel in our app's ``channels.py`` file as a dataclass
-as follows:
+We define our channel in our app's ``channels.py`` file by subclassing
+``TriggerChannel`` for our model:
 
 ```python
-from dataclasses import dataclass
-
 from pgpubsub.channel import TriggerChannel
 from pgpubsub.tests.models import Author
 
 
-@dataclass
-class AuthorTriggerChannel(TriggerChannel):
+class AuthorTriggerChannel(TriggerChannel[Author]):
     model = Author
 ```
 
@@ -188,19 +185,25 @@ We define our listener in our app's ``listeners.py`` file as follows:
 import datetime
 
 import pgpubsub
+from pgpubsub.channel import TriggerPayload
 from pgpubsub.tests.channels import AuthorTriggerChannel
 from pgpubsub.tests.models import Author, Post
 
 
 @pgpubsub.post_insert_listener(AuthorTriggerChannel)
-def create_first_post_for_author(old: Author, new: Author):
-    print(f'Creating first post for {new.name}')
+def create_first_post_for_author(payload: TriggerPayload[Author]) -> None:
+    assert payload.new is not None
+    print(f'Creating first post for {payload.new.name}')
     Post.objects.create(
-        author_id=new.pk,
+        author_id=payload.new.pk,
         content='Welcome! This is your first post',
         date=datetime.date.today(),
     )
 ```
+
+A trigger listener receives a single ``TriggerPayload`` with the ``old`` and
+``new`` model instances (either may be ``None``, depending on the event) and
+the optional ``context``.
 
 **Note that since ``AuthorTriggerChannel`` is a trigger-based channel, we need
 to perform a ``migrate`` command after first defining the above listener
@@ -236,6 +239,13 @@ a ``Post`` object referencing that ``Author``:
 
 https://user-images.githubusercontent.com/18212082/165683416-b5cbeca1-ea94-4cd4-a5a1-81751e1b0feb.mov
 
+
+More documentation
+------------------
+
+The full documentation covers
+[regular channels](https://django-pgpubsub.readthedocs.io/en/latest/channels.html)
+and [upgrading to typed payloads](https://django-pgpubsub.readthedocs.io/en/latest/typed_payloads_upgrade.html).
 
 Testing
 =======

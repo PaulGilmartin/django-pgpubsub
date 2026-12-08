@@ -27,6 +27,7 @@ Table of Contents
    :maxdepth: 2
    :caption: Library
 
+   typed_payloads_upgrade
    api
    release_notes
    contributing

@@ -169,20 +169,17 @@ Define a Channel
 ----------------
 
 Channels are the medium through which we send notifications.
-We define our channel in our app's ``channels.py`` file as a dataclass
-as follows:
+We define our channel in our app's ``channels.py`` file by subclassing
+``TriggerChannel`` for our model:
 
 
 .. code-block:: python
-
-    from dataclasses import dataclass
 
     from pgpubsub.channel import TriggerChannel
     from pgpubsub.tests.models import Author
 
 
-    @dataclass
-    class AuthorTriggerChannel(TriggerChannel):
+    class AuthorTriggerChannel(TriggerChannel[Author]):
         model = Author
 
 
@@ -198,15 +195,17 @@ We define our listener in our app's ``listeners.py`` file as follows:
     import datetime
 
     import pgpubsub
+    from pgpubsub.channel import TriggerPayload
     from pgpubsub.tests.channels import AuthorTriggerChannel
     from pgpubsub.tests.models import Author, Post
 
 
     @pgpubsub.post_insert_listener(AuthorTriggerChannel)
-    def create_first_post_for_author(old: Author, new: Author):
-        print(f'Creating first post for {new.name}')
+    def create_first_post_for_author(payload: TriggerPayload[Author]) -> None:
+        assert payload.new is not None
+        print(f'Creating first post for {payload.new.name}')
         Post.objects.create(
-            author_id=new.pk,
+            author_id=payload.new.pk,
             content='Welcome! This is your first post',
             date=datetime.date.today(),
         )
@@ -230,7 +229,7 @@ class. In this example, our app is calls "tests":
     class TestsConfig(AppConfig):
         name = 'tests'
 
-        def ready(self):
+        def ready(self) -> None:
             import pgpubsub.tests.listeners
 
 

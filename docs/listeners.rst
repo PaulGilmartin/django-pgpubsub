@@ -24,29 +24,27 @@ we implement a listener function like so:
     import datetime
 
     import pgpubsub
-    from pgpubsub.tests.channels import PostReads
+    from pgpubsub.tests.channels import PostReads, PostReadsPayload
 
     # Simple cache for illustrative purposes only
     post_reads_per_date_cache = defaultdict(dict)
 
 
     @pgpubsub.listener(PostReads)
-    def update_post_reads_per_date_cache(model_id: int, date: datetime.date):
-        current_count = post_reads_per_date_cache[date].get(model_id, 0)
-        post_reads_per_date_cache[date][model_id] = current_count + 1
+    def update_post_reads_per_date_cache(payload: PostReadsPayload) -> None:
+        reads = post_reads_per_date_cache[payload.date]
+        reads[payload.model_id] = reads.get(payload.model_id, 0) + 1
 
 
 A few notes on the above:
 
-* The channel we associate to a listener also
-  defines the signature of the listener function.
-* The notification payload is deserialized
-  in such a way that the input arguments to the listener function
-  have the same type as was declared on the ``PostReads`` channel.
-* It is possible to have multiple
-  listeners to a single channel and the signatures of those listeners
-  can vary by arguments declared as optional kwargs on their common channel -
-  see ``pgpubsub.tests.listeners.py`` for an example.
+* The channel we associate to a listener also defines the type of the
+  listener's single argument: the channel's payload.
+* The notification payload is deserialized into an instance of the channel's
+  ``payload_type`` before the listener is called. Type checkers reject a
+  listener whose parameter does not accept that payload type.
+* It is possible to have multiple listeners to a single channel. They all
+  receive the same payload object.
 
 
 Trigger Listeners
@@ -63,22 +61,25 @@ decorator:
     import datetime
 
     import pgpubsub
+    from pgpubsub.channel import TriggerPayload
     from pgpubsub.tests.channels import AuthorTriggerChannel
     from pgpubsub.tests.models import Author, Post
 
 
     @pgpubsub.post_insert_listener(AuthorTriggerChannel)
-    def create_first_post_for_author(old: Author, new: Author):
-        print(f'Creating first post for {new.name}')
+    def create_first_post_for_author(payload: TriggerPayload[Author]) -> None:
+        assert payload.new is not None
+        print(f'Creating first post for {payload.new.name}')
         Post.objects.create(
-            author_id=new.pk,
+            author_id=payload.new.pk,
             content='Welcome! This is your first post',
             date=datetime.date.today(),
         )
 
 Any listener associated to a trigger-based channel (one inheriting from
-``TriggerChannel``) necessarily has a signature consisting of the ``old``
-and ``new`` payload described in the previous section.
+``TriggerChannel``) necessarily takes a single ``TriggerPayload`` argument, carrying the ``old``
+and ``new`` model instances (and optionally ``context``) described in the
+previous section.
 
 Note that declaring a trigger-based listener in the manner above *actually
 writes a postgres-trigger to our database*. This is achieved by
@@ -107,6 +108,6 @@ into the app's config class (similar to how one would use django signals):
     class TestsConfig(AppConfig):
         name = 'tests'
 
-        def ready(self):
+        def ready(self) -> None:
             import pgpubsub.tests.listeners
 

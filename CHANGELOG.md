@@ -8,9 +8,17 @@
 - Require Psycopg 3.3.9 or later; Psycopg 2 is no longer supported.
 - Remove the `PGPUBSUB_USE_PSYCOPG_V3` environment variable.
 - Require django-pgtrigger 4.17.0 or later.
+- Channels and listeners use typed payloads. Regular channels declare a
+  `Payload` subclass (`Channel[MyPayload]`), `notify()` takes a payload
+  instance, and listener callbacks receive a single payload object. Trigger
+  channels are `TriggerChannel[Model]` and their listeners receive a
+  `TriggerPayload[Model]` instead of `old`/`new`/`context` arguments. The JSON
+  format and stored notifications are unchanged; see "Upgrading to Typed
+  Payloads" in the documentation.
 
 ### Improvements
 
+- Add type annotations, checked with strict `mypy`.
 - Consume PostgreSQL notifications directly from Psycopg 3 protocol input.
   Listener polling no longer executes a dummy `SELECT 1` query.
 - Test supported Python and Django combinations against PostgreSQL 16.

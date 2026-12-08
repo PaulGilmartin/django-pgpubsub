@@ -14,14 +14,11 @@ processing behaviour for our ``AuthorTriggerChannel``, where we want to create e
 
 .. code-block:: python
 
-    from dataclasses import dataclass
-
     from pgpubsub.channel import TriggerChannel
     from pgpubsub.tests.models import Author
 
 
-    @dataclass
-    class AuthorTriggerChannel(TriggerChannel):
+    class AuthorTriggerChannel(TriggerChannel[Author]):
         model = Author
         lock_notifications = True
 

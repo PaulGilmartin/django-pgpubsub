@@ -62,23 +62,25 @@ equal to ``my-tenant`` in the payload's ``context`` field.
 Pass ``context`` field to the trigger listener callback
 -------------------------------------------------------
 
-To enable this set ``PGPUBSUB_CONTEXT_TO_LISTENERS`` to ``True`` in django
-settings and add a ``context`` parameter to the listener callback.
+To enable this set ``PGPUBSUB_PASS_CONTEXT_TO_LISTENERS`` to ``True`` in django
+settings. The context is then available as ``payload.context`` in the
+listener callback (it is ``None`` otherwise).
 
 .. code-block:: python
 
     # listeners.py
     import pgpubsub
+    from pgpubsub.channel import TriggerPayload
     from pgpubsub.tests.channels import AuthorTriggerChannel
     from pgpubsub.tests.models import Author, Post
 
     @pgpubsub.post_insert_listener(AuthorTriggerChannel)
-    def create_first_post_for_author(
-        old: Author, new: Author, context: Dict[str, Any]
-    ):
-        print(f'Creating first post for {new.name} with context={context}')
+    def create_first_post_for_author(payload: TriggerPayload[Author]) -> None:
+        assert payload.new is not None
+        print(f'Creating first post for {payload.new.name} '
+              f'with context={payload.context}')
         Post.objects.create(
-            author_id=new.pk,
+            author_id=payload.new.pk,
             content='Welcome! This is your first post',
             date=datetime.date.today(),
         )

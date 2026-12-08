@@ -27,6 +27,7 @@ of course be utilised in whatever API call is used when a user reads a post:
     from django.db import models
 
     import pgpubsub
+    from pgpubsub.tests.channels import PostReads, PostReadsPayload
 
     class Post(models.Model):
         ...
@@ -34,9 +35,11 @@ of course be utilised in whatever API call is used when a user reads a post:
         def fetch(cls, post_id):
             post = cls.objects.get(pk=post_id)
             pgpubsub.notify(
-                'pgpubsub.tests.channels.PostReads',
-                model_id=post_id,
-                date=datetime.date.today(),
+                PostReads,
+                PostReadsPayload(
+                    model_id=post_id,
+                    date=datetime.date.today(),
+                ),
             )
             return post
 
@@ -47,9 +50,9 @@ A few notes on the above implementation:
 * Under the hood, this python function is making use of the postgres
   ``NOTIFY`` command to send the payload as a JSON object.
 * The first argument to the ``notify`` function can either be the full module
-  path of a channel or the channel class itself. The following keyword
-  arguments should match the dataclass fields of the channel we're notifying
-  (up to optional kwargs).
+  path of a channel or the channel class itself. The second must be an instance
+  of the channel's ``payload_type``. When the channel is passed as a class,
+  type checkers reject a payload of the wrong type.
 * Using ``pgpubsub.notify.notify`` is the appropriate choice for any non-postgres trigger
   based notification.
 
@@ -66,14 +69,16 @@ more detail, let's consider our example above:
     import datetime
 
     import pgpubsub
+    from pgpubsub.channel import TriggerPayload
     from pgpubsub.tests.channels import AuthorTriggerChannel
     from pgpubsub.tests.models import Author, Post
 
     @pgpubsub.post_insert_listener(AuthorTriggerChannel)
-    def create_first_post_for_author(old: Author, new: Author):
-        print(f'Creating first post for {new.name}')
+    def create_first_post_for_author(payload: TriggerPayload[Author]) -> None:
+        assert payload.new is not None
+        print(f'Creating first post for {payload.new.name}')
         Post.objects.create(
-            author_id=new.pk,
+            author_id=payload.new.pk,
             content='Welcome! This is your first post',
             date=datetime.date.today(),
         )

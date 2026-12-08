@@ -9,7 +9,13 @@ Below are the core classes and functions of the ``pgpubsub`` module.
 Channels
 --------
 
+.. autoclass:: pgpubsub.Payload
+
+
 .. autoclass:: pgpubsub.Channel
+
+
+.. autoclass:: pgpubsub.TriggerPayload
 
 
 .. autoclass:: pgpubsub.TriggerChannel
