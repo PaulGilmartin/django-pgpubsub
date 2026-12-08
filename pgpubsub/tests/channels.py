@@ -1,4 +1,3 @@
-from dataclasses import dataclass
 import datetime
 
 from pgpubsub.channel import Channel, Payload, TriggerChannel
@@ -23,31 +22,26 @@ class PostReads(Reads):
     payload_type = PostReadsPayload
 
 
-@dataclass
-class MediaTriggerChannel(TriggerChannel):
+class MediaTriggerChannel(TriggerChannel[Media]):
     model = Media
     lock_notifications = True
 
 
-@dataclass
-class ChildTriggerChannel(TriggerChannel):
+class ChildTriggerChannel(TriggerChannel[Child]):
     model = Child
     lock_notifications = True
 
 
-@dataclass
-class ChildOfAbstractTriggerChannel(TriggerChannel):
+class ChildOfAbstractTriggerChannel(TriggerChannel[ChildOfAbstract]):
     model = ChildOfAbstract
     lock_notifications = True
 
 
-@dataclass
-class AuthorTriggerChannel(TriggerChannel):
+class AuthorTriggerChannel(TriggerChannel[Author]):
     model = Author
     lock_notifications = True
 
 
-@dataclass
-class PostTriggerChannel(TriggerChannel):
+class PostTriggerChannel(TriggerChannel[Post]):
     model = Post
     lock_notifications = True

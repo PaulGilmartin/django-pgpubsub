@@ -1,6 +1,5 @@
 import datetime
 import json
-from dataclasses import dataclass
 from decimal import Decimal
 
 import pytest
@@ -21,9 +20,8 @@ from pgpubsub.tests.models import Post, Author, Child, ChildOfAbstract, Media
 
 
 def test_deserialize_post_trigger_channel():
-    @dataclass
-    class MyChannel(TriggerChannel):
-        model: Post
+    class MyChannel(TriggerChannel[Post]):
+        model = Post
 
     some_datetime = datetime.datetime.utcnow()
     post = Post(content='some-content', date=some_datetime, pk=1, rating=Decimal("1.1"))
@@ -46,10 +44,10 @@ def test_deserialize_post_trigger_channel():
             cls=DjangoJSONEncoder,
         )
     )
-    assert deserialized['new'].date == some_datetime
-    assert deserialized['new'].content == post.content
-    assert deserialized['new'].rating == post.rating
-    assert deserialized['new'].author == post.author
+    assert deserialized.new.date == some_datetime
+    assert deserialized.new.content == post.content
+    assert deserialized.new.rating == post.rating
+    assert deserialized.new.author == post.author
 
 
 @pytest.mark.django_db(transaction=True)
@@ -74,11 +72,11 @@ def test_deserialize_insert_payload():
     deserialized = AuthorTriggerChannel.deserialize(
         insert_notification.payload)
 
-    assert deserialized['new'].name == author.name
-    assert deserialized['new'].alternative_name == author.alternative_name
-    assert deserialized['new'].id == author.pk
-    assert deserialized['new'].user == author.user
-    assert deserialized['new'].profile_picture == author.profile_picture
+    assert deserialized.new.name == author.name
+    assert deserialized.new.alternative_name == author.alternative_name
+    assert deserialized.new.id == author.pk
+    assert deserialized.new.user == author.user
+    assert deserialized.new.profile_picture == author.profile_picture
 
 
 @pytest.mark.django_db(transaction=True)
@@ -96,11 +94,11 @@ def test_deserialize_edit_payload():
     deserialized = MediaTriggerChannel.deserialize(
         insert_notification.payload)
 
-    assert media.name == deserialized['new'].name
-    assert media.pk == deserialized['new'].pk
-    assert media.key == deserialized['new'].key
-    assert media.size == deserialized['new'].size
-    assert media.store_id == deserialized['new'].store_id
+    assert media.name == deserialized.new.name
+    assert media.pk == deserialized.new.pk
+    assert media.key == deserialized.new.key
+    assert media.size == deserialized.new.size
+    assert media.store_id == deserialized.new.store_id
 
     media.name = 'avatar_2.jpg'
     media.save()
@@ -112,11 +110,11 @@ def test_deserialize_edit_payload():
     deserialized = MediaTriggerChannel.deserialize(
         edit_notification.payload)
 
-    assert deserialized['new'].name == media.name
-    assert deserialized['new'].pk == media.pk
-    assert deserialized['new'].key == media.key
-    assert deserialized['new'].size == media.size
-    assert media.store_id == deserialized['new'].store_id
+    assert deserialized.new.name == media.name
+    assert deserialized.new.pk == media.pk
+    assert deserialized.new.key == media.key
+    assert deserialized.new.size == media.size
+    assert media.store_id == deserialized.new.store_id
 
 
 @pytest.mark.django_db(transaction=True)
@@ -139,11 +137,11 @@ def test_deserialize_delete_payload():
     deserialized = PostTriggerChannel.deserialize(
         delete_notification.payload)
 
-    assert deserialized['old'].author == post.author
-    assert deserialized['old'].date.date() == post.date.date()
-    assert deserialized['old'].date.time() == post.date.time()
-    assert deserialized['old'].id == original_id
-    assert deserialized['new'] is None
+    assert deserialized.old.author == post.author
+    assert deserialized.old.date.date() == post.date.date()
+    assert deserialized.old.date.time() == post.date.time()
+    assert deserialized.old.id == original_id
+    assert deserialized.new is None
 
 
 @pytest.mark.django_db(transaction=True)
@@ -162,5 +160,5 @@ def test_deserialize_child_payload(cls, trigger_channel_cls):
 
     deserialized = trigger_channel_cls.deserialize(insert_notification.payload)
 
-    assert child.pk == deserialized['new'].pk
-    assert child.key == deserialized['new'].key
+    assert child.pk == deserialized.new.pk
+    assert child.key == deserialized.new.key
