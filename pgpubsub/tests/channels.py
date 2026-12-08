@@ -1,20 +1,26 @@
 from dataclasses import dataclass
 import datetime
 
-from pgpubsub.channel import Channel, TriggerChannel
+from pgpubsub.channel import Channel, Payload, TriggerChannel
 from pgpubsub.tests.models import Author, Child, ChildOfAbstract, Media, Post
 
 
-@dataclass
-class Reads(Channel):
+class ReadsPayload(Payload):
     model_id: int
     model_type: str
-    date: datetime.date = None
+    date: datetime.date | None = None
 
 
-@dataclass
-class PostReads(Reads):
+class PostReadsPayload(ReadsPayload):
     model_type: str = 'Post'
+
+
+class Reads(Channel[ReadsPayload]):
+    payload_type = ReadsPayload
+
+
+class PostReads(Reads):
+    payload_type = PostReadsPayload
 
 
 @dataclass

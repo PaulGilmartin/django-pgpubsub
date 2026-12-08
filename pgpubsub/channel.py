@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import datetime
 import hashlib
 import inspect
 import json
@@ -43,12 +42,11 @@ PayloadType = TypeVar('PayloadType', bound=Payload)
 ModelType = TypeVar('ModelType', bound=models.Model)
 
 
-@dataclass
 class BaseChannel(Generic[PayloadType]):
     payload_type: ClassVar[type[Payload]]
     lock_notifications = False
 
-    def __post_init__(self) -> None:
+    def __init__(self) -> None:
         self.callbacks: list[Callback] = []
 
     @classmethod
@@ -81,8 +79,7 @@ class BaseChannel(Generic[PayloadType]):
         registry[cls].append(callback)
 
     @classmethod
-    @abstractmethod
-    def deserialize(
+    def _load_payload_mapping(
         cls, payload: dict[str, Any] | str
     ) -> dict[str, Any]:
         if isinstance(payload, str):
@@ -92,20 +89,23 @@ class BaseChannel(Generic[PayloadType]):
         return payload
 
     @classmethod
+    @abstractmethod
+    def deserialize(cls, payload: dict[str, Any] | str) -> Any:
+        """Deserialize a stored or PostgreSQL notification payload."""
+
+    @classmethod
+    @abstractmethod
     def build_from_payload(
         cls,
         notification_payload: dict[str, Any] | str,
         callbacks: list[Callback],
     ) -> BaseChannel[PayloadType]:
-        deserialized = cls.deserialize(notification_payload)
-        channel = cls(**deserialized)
-        channel.callbacks.extend(callbacks)
-        return channel
+        """Build a channel instance carrying deserialized notification data."""
 
     @property
+    @abstractmethod
     def signature(self) -> dict[str, Any]:
-        return {k: v for k, v in self.__dict__.items()
-                if k in self.__dataclass_fields__}
+        """Return callback keyword arguments for this notification."""
 
     def execute_callbacks(self) -> None:
         for callback in self.callbacks:
@@ -125,67 +125,66 @@ class ChannelNotification(Generic[PayloadType]):
         return channel_notification_from_notify(notification)
 
 
-@dataclass
 class Channel(BaseChannel[PayloadType], Generic[PayloadType]):
+    payload_type: ClassVar[type[PayloadType]]
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        payload_type = getattr(cls, 'payload_type', None)
+        if (
+            not isinstance(payload_type, type)
+            or not issubclass(payload_type, Payload)
+        ):
+            raise TypeError(
+                f'{cls.__qualname__} must declare a Payload subclass '
+                'as payload_type'
+            )
+
+    def __init__(
+        self,
+        payload: PayloadType | None = None,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__()
+        if payload is None:
+            self.payload = self.payload_type(**kwargs)
+        elif kwargs:
+            raise TypeError('Pass either a payload object or field values')
+        elif not isinstance(payload, self.payload_type):
+            raise TypeError(
+                f'Expected {self.payload_type.__name__}, '
+                f'got {type(payload).__name__}'
+            )
+        else:
+            self.payload = payload
 
     @classmethod
     def deserialize(
         cls, payload: dict[str, Any] | str
-    ) -> dict[str, Any]:
-        payload = super().deserialize(payload)
-        serialized_kwargs = payload['kwargs']
-        kwargs = {}
-        for kwarg_name, val in serialized_kwargs.items():
-            deserialized_val = val
-            kwarg_type: Any = cls.__dataclass_fields__[kwarg_name].type
-            origin_type = getattr(kwarg_type, '__origin__', kwarg_type)
-            if origin_type is dict:
-                key_type, val_type = kwarg_type.__args__
-                deserialized_val = {
-                    cls._deserialize_arg(key, key_type):
-                        cls._deserialize_arg(val, val_type)
-                    for key, val in val.items()
-                }
-            elif origin_type in (list, tuple, set):
-                (element_type,) = kwarg_type.__args__
-                deserialized_val = origin_type(
-                    cls._deserialize_arg(x, element_type) for x in val)
-            kwargs[kwarg_name] = cls._deserialize_arg(
-                deserialized_val, origin_type)
-        return kwargs
-
-    def serialize(self) -> str:
-        serialized_kwargs = {}
-        for kwarg, val in self.signature.items():
-            serialized_val = val
-            kwarg_type: Any = self.__dataclass_fields__[kwarg].type
-            origin_type = getattr(kwarg_type, '__origin__', kwarg_type)
-            if origin_type is dict:
-                serialized_val = {
-                    self._date_serial(k): self._date_serial(v)
-                    for k, v in val.items()
-                }
-            elif origin_type in (list, tuple, set):
-                serialized_val = [self._date_serial(x) for x in val]
-            serialized_kwargs[kwarg] = serialized_val
-        return json.dumps(
-            {'kwargs': serialized_kwargs},
-            default=self._date_serial,
-            cls=DjangoJSONEncoder,
-        )
-
-    @staticmethod
-    def _date_serial(obj: Any) -> Any:
-        if isinstance(obj, (datetime.datetime, datetime.date)):
-            return obj.isoformat()
-        return obj
+    ) -> PayloadType:
+        """Validate the ``kwargs`` envelope as this channel's payload type."""
+        payload_mapping = cls._load_payload_mapping(payload)
+        return cls.payload_type.model_validate(payload_mapping['kwargs'])
 
     @classmethod
-    def _deserialize_arg(cls, arg: Any, arg_type: type[Any]) -> Any:
-        if arg_type in (datetime.datetime, datetime.date):
-            return arg_type.fromisoformat(arg)
-        else:
-            return arg_type(arg)
+    def build_from_payload(
+        cls,
+        notification_payload: dict[str, Any] | str,
+        callbacks: list[Callback],
+    ) -> Channel[PayloadType]:
+        channel = cls(cls.deserialize(notification_payload))
+        channel.callbacks.extend(callbacks)
+        return channel
+
+    @property
+    def signature(self) -> dict[str, Any]:
+        return self.payload.model_dump()
+
+    def serialize(self) -> str:
+        """Serialize while preserving the historical notification envelope."""
+        return json.dumps({
+            'kwargs': self.payload.model_dump(mode='json'),
+        })
 
 
 class TriggerPayload(Payload, Generic[ModelType]):
@@ -205,6 +204,25 @@ class TriggerChannel(
     new: models.Model
     context: dict[str, Any] | None = None
 
+    def __post_init__(self) -> None:
+        self.callbacks: list[Callback] = []
+
+    @classmethod
+    def deserialize(
+        cls, payload: dict[str, Any] | str
+    ) -> dict[str, Any]:
+        return cls._deserialize_trigger_payload(payload)
+
+    @classmethod
+    def build_from_payload(
+        cls,
+        notification_payload: dict[str, Any] | str,
+        callbacks: list[Callback],
+    ) -> TriggerChannel[ModelType]:
+        channel = cls(**cls.deserialize(notification_payload))
+        channel.callbacks.extend(callbacks)
+        return channel
+
     @classmethod
     def pass_context_to_listeners(cls) -> bool:
         return getattr(settings, 'PGPUBSUB_PASS_CONTEXT_TO_LISTENERS', False)
@@ -219,10 +237,10 @@ class TriggerChannel(
         }
 
     @classmethod
-    def deserialize(
+    def _deserialize_trigger_payload(
         cls, payload: dict[str, Any] | str
     ) -> dict[str, Any]:
-        payload_dict = super().deserialize(payload)
+        payload_dict = cls._load_payload_mapping(payload)
         old_model_data = cls._build_model_serializer_data(payload_dict, state='old')
         new_model_data = cls._build_model_serializer_data(payload_dict, state='new')
 
@@ -301,8 +319,10 @@ def channel_notification_from_notify(
         notification.payload,
         callbacks=[],
     )
-    payload_type = getattr(channel_cls, 'payload_type', Payload)
-    payload = payload_type.model_construct(**channel.signature)
+    if isinstance(channel, Channel):
+        payload = channel.payload
+    else:
+        payload = Payload.model_construct(**channel.signature)
     return ChannelNotification(
         channel=channel_cls,
         payload=payload,
