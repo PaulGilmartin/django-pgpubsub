@@ -8,6 +8,7 @@ from django.db.transaction import atomic
 from pgpubsub.channel import (
     Channel,
     ChannelReference,
+    Payload,
     locate_channel,
     registry,
 )
@@ -17,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 
 @atomic
-def notify(channel: type[Channel] | str, **kwargs: Any) -> str:
+def notify(channel: type[Channel[Payload]] | str, **kwargs: Any) -> str:
     channel_cls = locate_channel(channel)
     if not issubclass(channel_cls, Channel):
         raise TypeError('notify() requires a regular Channel')

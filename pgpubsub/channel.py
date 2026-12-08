@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import datetime
 import hashlib
 import inspect
@@ -7,7 +9,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from decimal import Decimal
 from pydoc import locate
-from typing import Any, Callable, ClassVar, Iterable, TypeAlias
+from typing import Any, Callable, ClassVar, Generic, Iterable, TypeAlias, TypeVar
 
 from django.apps import apps
 from django.conf import settings
@@ -17,17 +19,33 @@ from django.db import connection, connections, models
 from django.db.utils import InternalError
 
 from psycopg import Notify
+from pydantic import BaseModel, ConfigDict
 
 Callback: TypeAlias = Callable[..., Any]
-ChannelRegistry: TypeAlias = defaultdict[type['BaseChannel'], list[Callback]]
+ChannelRegistry: TypeAlias = defaultdict[type[Any], list[Callback]]
 
 registry: ChannelRegistry = defaultdict(list)
 
-ChannelReference: TypeAlias = type['BaseChannel'] | str
+ChannelReference: TypeAlias = type[Any] | str
+
+
+class Payload(BaseModel):
+    """Immutable base model for notification payload schemas."""
+
+    model_config = ConfigDict(
+        arbitrary_types_allowed=True,
+        extra='allow',
+        frozen=True,
+    )
+
+
+PayloadType = TypeVar('PayloadType', bound=Payload)
+ModelType = TypeVar('ModelType', bound=models.Model)
 
 
 @dataclass
-class BaseChannel:
+class BaseChannel(Generic[PayloadType]):
+    payload_type: ClassVar[type[Payload]]
     lock_notifications = False
 
     def __post_init__(self) -> None:
@@ -52,7 +70,7 @@ class BaseChannel:
     @classmethod
     def get(
         cls, name: str
-    ) -> tuple[type['BaseChannel'], list[Callback]]:
+    ) -> tuple[type[BaseChannel[Payload]], list[Callback]]:
         for channel_cls, callbacks in registry.items():
             if channel_cls.listen_safe_name() == name:
                 return channel_cls, callbacks
@@ -78,7 +96,7 @@ class BaseChannel:
         cls,
         notification_payload: dict[str, Any] | str,
         callbacks: list[Callback],
-    ) -> 'BaseChannel':
+    ) -> BaseChannel[PayloadType]:
         deserialized = cls.deserialize(notification_payload)
         channel = cls(**deserialized)
         channel.callbacks.extend(callbacks)
@@ -95,28 +113,20 @@ class BaseChannel:
 
 
 @dataclass(frozen=True)
-class ChannelNotification:
-    channel: type[BaseChannel]
-    payload: dict[str, Any]
+class ChannelNotification(Generic[PayloadType]):
+    channel: type[BaseChannel[PayloadType]]
+    payload: PayloadType
     raw: Notify
 
     @classmethod
-    def from_notify(cls, notification: Notify) -> 'ChannelNotification':
-        """Build listener-equivalent payload data from a psycopg notification."""
-        channel_cls, _ = BaseChannel.get(notification.channel)
-        channel = channel_cls.build_from_payload(
-            notification.payload,
-            callbacks=[],
-        )
-        return cls(
-            channel=channel_cls,
-            payload=channel.signature,
-            raw=notification,
-        )
+    def from_notify(
+        cls, notification: Notify
+    ) -> ChannelNotification[Payload]:
+        return channel_notification_from_notify(notification)
 
 
 @dataclass
-class Channel(BaseChannel):
+class Channel(BaseChannel[PayloadType], Generic[PayloadType]):
 
     @classmethod
     def deserialize(
@@ -178,8 +188,17 @@ class Channel(BaseChannel):
             return arg_type(arg)
 
 
+class TriggerPayload(Payload, Generic[ModelType]):
+    old: ModelType | None
+    new: ModelType | None
+    context: dict[str, Any] | None = None
+
+
 @dataclass
-class TriggerChannel(BaseChannel):
+class TriggerChannel(
+    BaseChannel[TriggerPayload[ModelType]],
+    Generic[ModelType],
+):
 
     model: ClassVar[type[models.Model]]
     old: models.Model
@@ -273,6 +292,24 @@ class TriggerChannel(BaseChannel):
         return model_data
 
 
+def channel_notification_from_notify(
+    notification: Notify,
+) -> ChannelNotification[Payload]:
+    """Build a typed notification envelope from a psycopg notification."""
+    channel_cls, _ = BaseChannel.get(notification.channel)
+    channel = channel_cls.build_from_payload(
+        notification.payload,
+        callbacks=[],
+    )
+    payload_type = getattr(channel_cls, 'payload_type', Payload)
+    payload = payload_type.model_construct(**channel.signature)
+    return ChannelNotification(
+        channel=channel_cls,
+        payload=payload,
+        raw=notification,
+    )
+
+
 TX_ABORTED_ERROR_MESSAGE = (
     'current transaction is aborted, commands ignored until end of transaction block'
 )
@@ -312,7 +349,7 @@ def set_notification_context(
                 raise
 
 
-def locate_channel(channel: ChannelReference) -> type[BaseChannel]:
+def locate_channel(channel: ChannelReference) -> type[BaseChannel[Payload]]:
     if isinstance(channel, str):
         located = locate(channel)
     else:
@@ -324,7 +361,7 @@ def locate_channel(channel: ChannelReference) -> type[BaseChannel]:
 
 def resolve_channels(
     channels: Iterable[ChannelReference] | None = None,
-) -> list[type[BaseChannel]]:
+) -> list[type[BaseChannel[Payload]]]:
     """Resolve channel references to the registered channel classes."""
     if channels is None:
         resolved_channels = list(registry)

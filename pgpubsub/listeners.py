@@ -1,5 +1,5 @@
 from functools import wraps
-from typing import Any, Callable, Protocol, TypeVar
+from typing import Any, Callable, cast, Protocol, TypeVar
 
 import pgtrigger
 from django.db.models import Q
@@ -9,14 +9,17 @@ from pgpubsub.channel import (
     locate_channel,
     ChannelReference,
     Channel,
+    Payload,
     TriggerChannel,
 )
 
 CallbackT = TypeVar('CallbackT', bound=Callable[..., Any])
 
 
-def listener(channel: type[Channel] | str) -> Callable[[CallbackT], CallbackT]:
-    channel_cls = locate_channel(channel)
+def listener(
+    channel: type[Channel[Payload]] | str,
+) -> Callable[[CallbackT], CallbackT]:
+    channel_cls = cast(type[Channel[Payload]], locate_channel(channel))
     if not issubclass(channel_cls, Channel):
         raise TypeError('listener() requires a regular Channel')
 
@@ -30,7 +33,7 @@ def listener(channel: type[Channel] | str) -> Callable[[CallbackT], CallbackT]:
 
 
 def pre_save_listener(
-    channel: type[TriggerChannel] | str,
+    channel: type[TriggerChannel[Any]] | str,
 ) -> Callable[[CallbackT], CallbackT]:
     return _trigger_action_listener(
         channel,
@@ -40,7 +43,7 @@ def pre_save_listener(
 
 
 def post_save_listener(
-    channel: type[TriggerChannel] | str,
+    channel: type[TriggerChannel[Any]] | str,
 ) -> Callable[[CallbackT], CallbackT]:
     return _trigger_action_listener(
         channel,
@@ -50,53 +53,53 @@ def post_save_listener(
 
 
 def pre_update_listener(
-    channel: type[TriggerChannel] | str,
+    channel: type[TriggerChannel[Any]] | str,
 ) -> Callable[[CallbackT], CallbackT]:
     return _trigger_action_listener(
         channel, pgtrigger.Before, pgtrigger.Update)
 
 
 def post_update_listener(
-    channel: type[TriggerChannel] | str,
+    channel: type[TriggerChannel[Any]] | str,
 ) -> Callable[[CallbackT], CallbackT]:
     return _trigger_action_listener(
         channel, pgtrigger.After, pgtrigger.Update)
 
 
 def pre_insert_listener(
-    channel: type[TriggerChannel] | str,
+    channel: type[TriggerChannel[Any]] | str,
 ) -> Callable[[CallbackT], CallbackT]:
     return _trigger_action_listener(
         channel, pgtrigger.Before, pgtrigger.Insert)
 
 
 def post_insert_listener(
-    channel: type[TriggerChannel] | str,
+    channel: type[TriggerChannel[Any]] | str,
 ) -> Callable[[CallbackT], CallbackT]:
     return _trigger_action_listener(
         channel, pgtrigger.After, pgtrigger.Insert)
 
 
 def pre_delete_listener(
-    channel: type[TriggerChannel] | str,
+    channel: type[TriggerChannel[Any]] | str,
 ) -> Callable[[CallbackT], CallbackT]:
     return _trigger_action_listener(
         channel, pgtrigger.Before, pgtrigger.Delete)
 
 
 def post_delete_listener(
-    channel: type[TriggerChannel] | str,
+    channel: type[TriggerChannel[Any]] | str,
 ) -> Callable[[CallbackT], CallbackT]:
     return _trigger_action_listener(
         channel, pgtrigger.After, pgtrigger.Delete)
 
 
 def _trigger_action_listener(
-    channel: type[TriggerChannel] | str,
+    channel: type[TriggerChannel[Any]] | str,
     when: Any,
     operation: Any,
 ) -> Callable[[CallbackT], CallbackT]:
-    channel_cls = locate_channel(channel)
+    channel_cls = cast(type[TriggerChannel[Any]], locate_channel(channel))
     if not issubclass(channel_cls, TriggerChannel):
         raise TypeError('Trigger listeners require a TriggerChannel')
     from pgpubsub.triggers import LockableNotify, Notify
@@ -116,7 +119,7 @@ def trigger_listener(
     channel: ChannelReference,
     trigger: Trigger,
 ) -> Callable[[CallbackT], CallbackT]:
-    channel_cls = locate_channel(channel)
+    channel_cls = cast(type[TriggerChannel[Any]], locate_channel(channel))
     if not issubclass(channel_cls, TriggerChannel):
         raise TypeError('trigger_listener() requires a TriggerChannel')
 

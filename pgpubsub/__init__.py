@@ -1,6 +1,8 @@
 from pgpubsub.channel import (
     Channel,
     ChannelNotification,
+    Payload,
+    TriggerPayload,
     TriggerChannel,
     set_notification_context,
 )

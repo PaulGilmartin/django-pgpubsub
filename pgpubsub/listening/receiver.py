@@ -7,6 +7,7 @@ from pgpubsub.channel import (
     BaseChannel,
     ChannelNotification,
     ChannelReference,
+    Payload,
     resolve_channels,
 )
 
@@ -26,7 +27,7 @@ async def listen_to_channels_async(
 
 async def receive_notifications(
     connection: AsyncConnection,
-) -> AsyncIterator[ChannelNotification]:
+) -> AsyncIterator[ChannelNotification[Payload]]:
     """Yield deserialized notifications without blocking the event loop.
 
     Cancellation propagates to psycopg's async notification generator, which

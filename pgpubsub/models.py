@@ -10,7 +10,7 @@ try:
 except:
     from django.contrib.postgres.fields import JSONField
 
-from pgpubsub.channel import BaseChannel
+from pgpubsub.channel import BaseChannel, Payload
 import pgtrigger
 
 
@@ -67,6 +67,6 @@ class Notification(models.Model):
 
     @classmethod
     def from_channel(
-        cls, channel: type[BaseChannel]
+        cls, channel: type[BaseChannel[Payload]]
     ) -> QuerySet['Notification']:
         return cls.objects.filter(channel=channel.listen_safe_name())

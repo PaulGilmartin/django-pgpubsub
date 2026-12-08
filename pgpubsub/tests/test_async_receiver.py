@@ -65,7 +65,7 @@ def test_receive_notifications_yields_channel_notifications():
         await notifications.aclose()
 
         assert notification.channel is PostReads
-        assert notification.payload['model_id'] == 1
+        assert notification.payload.model_id == 1
         assert notification.raw is raw
 
     asyncio.run(run())

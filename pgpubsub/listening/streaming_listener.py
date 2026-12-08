@@ -11,6 +11,7 @@ from pgpubsub.channel import (
     BaseChannel,
     ChannelNotification,
     ChannelReference,
+    Payload,
     resolve_channels,
 )
 from pgpubsub.listening.receiver import (
@@ -43,8 +44,8 @@ class StreamingListenerFailed(RuntimeError):
 
 @dataclass(eq=False)
 class _Subscriber:
-    channels: frozenset[type[BaseChannel]]
-    queue: asyncio.Queue[ChannelNotification | BaseException]
+    channels: frozenset[type[BaseChannel[Payload]]]
+    queue: asyncio.Queue[ChannelNotification[Payload] | BaseException]
 
 
 class StreamingListener:
@@ -66,7 +67,7 @@ class StreamingListener:
         if reconnect_delay < 0 or max_reconnect_delay < reconnect_delay:
             raise ValueError('Invalid reconnect delay configuration')
 
-        self.channels: tuple[type[BaseChannel], ...] = tuple(
+        self.channels: tuple[type[BaseChannel[Payload]], ...] = tuple(
             resolve_channels(channels)
         )
         self.using = using
@@ -114,7 +115,7 @@ class StreamingListener:
         self,
         channels: Iterable[ChannelReference] | None = None,
         max_queue_size: int | None = None,
-    ) -> AsyncIterator[AsyncIterator[ChannelNotification]]:
+    ) -> AsyncIterator[AsyncIterator[ChannelNotification[Payload]]]:
         """Register a bounded request stream for matching notifications.
 
         1. Validate that the listener is running and resolve the requested channels.
@@ -153,7 +154,7 @@ class StreamingListener:
         )
         self._subscribers.add(subscriber)
 
-        async def notifications() -> AsyncIterator[ChannelNotification]:
+        async def notifications() -> AsyncIterator[ChannelNotification[Payload]]:
             while True:
                 # Pause this request task without blocking the event loop.
                 # The background task started by start() asynchronously waits
@@ -228,7 +229,7 @@ class StreamingListener:
         if connection is not None:
             await connection.close()
 
-    def _fan_out(self, notification: ChannelNotification) -> None:
+    def _fan_out(self, notification: ChannelNotification[Payload]) -> None:
         for subscriber in tuple(self._subscribers):
             if notification.channel not in subscriber.channels:
                 continue
