@@ -169,29 +169,35 @@ Streaming live updates to the browser
 -------------------------------------
 
 Suppose we want a page which shows new ``Author`` rows the moment they're
-inserted. For this example, our notifying event will come from a postgres
-trigger, but this is not a requirement. With a *streaming listener*, our ASGI
-server keeps a single database connection ``LISTEN``ing to the channel and
-pushes each notification to every browser that has the page open. No background
-worker is involved.
+inserted. With a *streaming listener*, our ASGI server keeps a single database
+connection ``LISTEN``ing to a channel and pushes each notification to every
+open browser, for example as server-sent events. No background worker is
+involved.
 
-**Define a Channel**
-
-Channels are the medium through which we send notifications. We define ours
-in our app's ``channels.py`` file by subclassing ``TriggerChannel`` for our model:
+First we define a channel in our app's ``channels.py`` file. Here our notifying
+event will come from a postgres trigger, so we also declare the trigger under
+the channel:
 
 ```python
+import pgpubsub
 from pgpubsub.channel import TriggerChannel
 from pgpubsub.tests.models import Author
 
 
 class AuthorTriggerChannel(TriggerChannel[Author]):
     model = Author
+
+
+pgpubsub.post_insert_trigger(AuthorTriggerChannel)
 ```
 
-**Define a Streaming Listener and Start it with the ASGI Server**
+As with ``django-pgtrigger``, we need to run ``makemigrations`` and ``migrate``
+after declaring a trigger, and ``channels`` must be imported in our app's
+``AppConfig.ready()`` so that the trigger is registered at startup. Notifying
+from a trigger isn't a requirement: a channel can also be notified with
+``pgpubsub.notify``.
 
-We create one ``StreamingListener`` and wrap our ASGI application with
+Then we create one ``StreamingListener`` and wrap our ASGI application with
 ``StreamingListenerApplication``, which starts the listener when the server
 starts and stops it when the server shuts down:
 
@@ -201,14 +207,11 @@ from pgpubsub import StreamingListener
 from pgpubsub.tests.channels import AuthorTriggerChannel
 
 streaming_listener = StreamingListener(channels=[AuthorTriggerChannel])
-```
 
-```python
+
 # asgi.py
 from django.core.asgi import get_asgi_application
-
 from pgpubsub import StreamingListenerApplication
-from streaming import streaming_listener
 
 application = StreamingListenerApplication(
     get_asgi_application(),
@@ -216,63 +219,27 @@ application = StreamingListenerApplication(
 )
 ```
 
-**Stream from a View**
-
-A view subscribes with ``stream()``. When we stream a single channel, the
-payload is fully typed, so ``payload.new`` is an ``Author``:
+Finally, a view subscribes with ``stream()``. Streaming a single channel gives
+us a fully typed payload, so ``payload.new`` is an ``Author``:
 
 ```python
-import json
-from collections.abc import AsyncIterator
-
-from django.http import HttpRequest, StreamingHttpResponse
-
-from pgpubsub.tests.channels import AuthorTriggerChannel
-from streaming import streaming_listener
-
-
 async def author_notifications(request: HttpRequest) -> StreamingHttpResponse:
     async def events() -> AsyncIterator[str]:
         async with streaming_listener.stream(AuthorTriggerChannel) as notifications:
             async for notification in notifications:
-                payload = notification.payload
-                data = {'id': payload.new.pk, 'name': payload.new.name} if payload.new else None
-                yield f'event: author\ndata: {json.dumps(data)}\n\n'
+                author = notification.payload.new
+                yield f'event: author\ndata: {json.dumps({"id": author.pk})}\n\n'
 
-    return StreamingHttpResponse(
-        events(),
-        content_type='text/event-stream',
-        headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'},
-    )
+    return StreamingHttpResponse(events(), content_type='text/event-stream')
 ```
 
-Route it in ``urls.py`` as ``path('events/authors/', author_notifications)``, and in the browser:
+Now whenever an ``Author`` is inserted into our database, every open page
+receives it straight away.
 
-```javascript
-const events = new EventSource('/events/authors/');
-events.addEventListener('author', (event) => console.log(JSON.parse(event.data)));
-```
-
-Run the ASGI application with any ASGI server (for example
-``uvicorn asgi:application``) and now whenever an ``Author`` is inserted into
-our database, every open page receives it straight away.
-
-**Note that since ``AuthorTriggerChannel`` is a trigger-based channel, the trigger
-which sends the notification is installed by declaring a trigger listener on it
-(see the next section) followed by a ``migrate`` command. Streaming never runs
-that listener: only a ``listen`` worker does. So an app which only streams can
-declare a listener which does nothing.**
-
-A few things to be aware of:
-
-- Streaming is **live only**: a notification sent while nobody is listening
-  isn't replayed. Use a processing listener for work which must happen.
-- Each request has its own bounded queue, so one slow browser is disconnected
-  rather than slowing down the rest.
-- ``pgpubsub`` doesn't know who may see a notification, so the view must
-  check permissions itself.
-
-See [the streaming docs](https://django-pgpubsub.readthedocs.io/en/latest/streaming.html)
+Streaming is live only (nothing is replayed), and ``pgpubsub`` doesn't know who
+may see a notification, so the view must check permissions itself. See the
+docs on [choosing a listener mode](https://django-pgpubsub.readthedocs.io/en/latest/listener_modes.html)
+and [streaming listeners](https://django-pgpubsub.readthedocs.io/en/latest/streaming.html)
 for slow clients, reconnecting and process topology.
 
 Processing notifications in the background
@@ -315,7 +282,9 @@ the optional ``context``.
 
 **Note that since ``AuthorTriggerChannel`` is a trigger-based channel, we need
 to perform a ``migrate`` command after first defining the above listener
-so as to install the underlying trigger in the database.**
+so as to install the underlying trigger in the database.** The listener
+decorator installs the same trigger as ``post_insert_trigger``, so if we
+already declared that for streaming above, there is nothing more to add.
 
 Finally, we must also ensure  that this listeners.py module is imported into the app's config
 class. In this example, our app is calls "tests":

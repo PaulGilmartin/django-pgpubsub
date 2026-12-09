@@ -1,7 +1,15 @@
 import datetime
 
+from pgpubsub import post_insert_trigger
 from pgpubsub.channel import Channel, Payload, TriggerChannel
-from pgpubsub.tests.models import Author, Child, ChildOfAbstract, Media, Post
+from pgpubsub.tests.models import (
+    Author,
+    Child,
+    ChildOfAbstract,
+    Media,
+    Post,
+    Tag,
+)
 
 
 class ReadsPayload(Payload):
@@ -20,6 +28,11 @@ class Reads(Channel[ReadsPayload]):
 
 class PostReads(Reads):
     payload_type = PostReadsPayload
+
+
+class StreamOnlyReads(Channel[ReadsPayload]):
+    # No processing listener: this channel is only ever streamed.
+    payload_type = ReadsPayload
 
 
 class MediaTriggerChannel(TriggerChannel[Media]):
@@ -45,3 +58,11 @@ class AuthorTriggerChannel(TriggerChannel[Author]):
 class PostTriggerChannel(TriggerChannel[Post]):
     model = Post
     lock_notifications = True
+
+
+class TagTriggerChannel(TriggerChannel[Tag]):
+    model = Tag
+
+
+# A trigger without a processing listener: this channel is only streamed.
+post_insert_trigger(TagTriggerChannel)

@@ -3,7 +3,14 @@
 Each line that must fail is marked with ``# error``; test_typing.py checks
 that mypy reports exactly those lines.
 """
-from pgpubsub import Channel, Payload, StreamingListener, listener, notify
+from pgpubsub import (
+    Channel,
+    Payload,
+    StreamingListener,
+    listener,
+    notify,
+    post_insert_trigger,
+)
 
 
 class AlphaPayload(Payload):
@@ -50,3 +57,6 @@ async def read_mixed_stream(streaming_listener: StreamingListener) -> None:
             print(notification.payload.value)  # error
             if isinstance(notification.payload, AlphaPayload):
                 print(notification.payload.value)
+
+
+post_insert_trigger(AlphaChannel)  # error

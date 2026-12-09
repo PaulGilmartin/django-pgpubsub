@@ -14,7 +14,7 @@ from pgpubsub.channel import (
     ChannelReference,
     Payload,
     PayloadType,
-    resolve_channels,
+    resolve_streaming_channels,
 )
 from pgpubsub.listening.receiver import (
     listen_to_channels_async,
@@ -55,7 +55,7 @@ class StreamingListener:
 
     def __init__(
         self,
-        channels: Iterable[ChannelReference] | None = None,
+        channels: Iterable[ChannelReference],
         using: str = DEFAULT_DB_ALIAS,
         max_queue_size: int = 100,
         reconnect_attempts: int = 5,
@@ -70,7 +70,7 @@ class StreamingListener:
             raise ValueError('Invalid reconnect delay configuration')
 
         self.channels: tuple[type[BaseChannel[Payload]], ...] = tuple(
-            resolve_channels(channels)
+            resolve_streaming_channels(channels)
         )
         self.using = using
         self.max_queue_size = max_queue_size
@@ -161,7 +161,7 @@ class StreamingListener:
         selected_channels = (
             self.channels
             if channels is None
-            else tuple(resolve_channels(channels))
+            else tuple(resolve_streaming_channels(channels))
         )
         unavailable_channels = set(selected_channels).difference(self.channels)
         if unavailable_channels:
@@ -206,7 +206,9 @@ class StreamingListener:
                 connection = self._connection
                 if connection is None:
                     raise ConnectionError('PostgreSQL connection is not open')
-                async for notification in receive_notifications(connection):
+                async for notification in receive_notifications(
+                    connection, self.channels
+                ):
                     attempts = 0
                     self._fan_out(notification)
                 raise ConnectionError('PostgreSQL notification stream ended')

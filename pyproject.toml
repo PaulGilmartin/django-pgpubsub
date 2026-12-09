@@ -52,6 +52,7 @@ module = [
     "pgpubsub.tests.test_typing",
     "pgpubsub.tests.test_payload_format_backwards_compatibility",
     "pgpubsub.tests.test_streaming_postgres",
+    "pgpubsub.tests.test_trigger_registration",
     "pgpubsub.tests.conftest",
     "pgpubsub.tests.connection",
     "pgpubsub.tests.models",

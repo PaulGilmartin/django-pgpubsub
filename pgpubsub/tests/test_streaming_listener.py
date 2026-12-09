@@ -27,7 +27,7 @@ def test_streaming_listener_start_and_stop_are_idempotent():
         connection = AsyncMock()
         receive_started = asyncio.Event()
 
-        async def receive_notifications(_connection):
+        async def receive_notifications(_connection, _channels):
             receive_started.set()
             await asyncio.Event().wait()
             yield
@@ -70,7 +70,7 @@ def test_stop_wakes_waiting_subscribers():
         connection = AsyncMock()
         receive_started = asyncio.Event()
 
-        async def receive_notifications(_connection):
+        async def receive_notifications(_connection, _channels):
             receive_started.set()
             await asyncio.Event().wait()
             yield
@@ -115,7 +115,7 @@ def test_listener_reconnects_without_losing_subscribers():
         )
         calls = 0
 
-        async def receive_notifications(_connection):
+        async def receive_notifications(_connection, _channels):
             nonlocal calls
             calls += 1
             if calls == 1:
@@ -167,7 +167,7 @@ def test_terminal_failure_wakes_waiting_subscribers():
         receive_started = asyncio.Event()
         release_failure = asyncio.Event()
 
-        async def receive_notifications(_connection):
+        async def receive_notifications(_connection, _channels):
             receive_started.set()
             await release_failure.wait()
             raise ConnectionError('connection dropped')
@@ -228,7 +228,7 @@ def test_streaming_listener_records_receive_failure():
         connection = AsyncMock()
         failure = RuntimeError('connection failed')
 
-        async def receive_notifications(_connection):
+        async def receive_notifications(_connection, _channels):
             raise failure
             yield
 

@@ -56,6 +56,49 @@ Note that:
   listener.
 
 
+Install the Trigger
+-------------------
+
+Our example channel is a ``TriggerChannel``, so something has to install the
+Postgres trigger which sends its notifications. We declare it under the
+channel, in the app's ``channels.py``:
+
+.. code-block:: python
+
+    # channels.py
+    import pgpubsub
+    from pgpubsub.channel import TriggerChannel
+    from pgpubsub.tests.models import Author
+
+
+    class AuthorTriggerChannel(TriggerChannel[Author]):
+        model = Author
+
+
+    pgpubsub.post_insert_trigger(AuthorTriggerChannel)
+
+There is one function for each event, such as ``post_insert_trigger``,
+``post_update_trigger`` and ``post_delete_trigger`` (and the ``pre_`` and
+``*_save_`` variants), and ``register_trigger`` for a custom ``pgtrigger``
+trigger. Note that:
+
+* A streaming listener does not need a processing listener, or a ``listen``
+  worker. This is all the setup the trigger needs.
+* As with any ``django-pgtrigger`` trigger, we need to run ``makemigrations``
+  and ``migrate`` after declaring it.
+* The module must be imported at startup, so import ``channels`` in the app's
+  ``AppConfig.ready()``, in the same way as we import ``listeners``.
+* If the same channel also has a processing listener such as
+  ``post_insert_listener``, that decorator installs the same trigger, so
+  declaring both is harmless.
+* Leave ``lock_notifications`` off for a channel which is only streamed. With it
+  on, the trigger stores a ``Notification`` row for every change, and no worker
+  would ever process and remove them.
+
+A channel which is notified with ``pgpubsub.notify`` rather than a trigger needs
+none of this.
+
+
 Define the Listener
 -------------------
 

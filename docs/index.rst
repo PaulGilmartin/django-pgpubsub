@@ -230,7 +230,10 @@ We define our listener in our app's ``listeners.py`` file as follows:
 
     Since ``AuthorTriggerChannel`` is a trigger-based channel, we need
     to perform a ``migrate`` command after first defining the above listener
-    so as to install the underlying trigger in the database.
+    so as to install the underlying trigger in the database. The same trigger
+    can be declared without a listener using
+    ``pgpubsub.post_insert_trigger(AuthorTriggerChannel)``, which is all a
+    channel needs if it is only streamed (see :ref:`streaming`).
 
 Finally, we must also ensure  that this listeners.py module is imported into the app's config
 class. In this example, our app is calls "tests":

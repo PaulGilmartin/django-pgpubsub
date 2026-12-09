@@ -17,13 +17,14 @@ from django.db import connection, connections
 from pgpubsub import StreamingListener
 from pgpubsub.listen import listen_to_channels, process_notifications
 from pgpubsub.models import Notification
-from pgpubsub.tests.channels import AuthorTriggerChannel
+from pgpubsub.tests.channels import AuthorTriggerChannel, TagTriggerChannel
 import pgpubsub.tests.listeners  # noqa: F401
-from pgpubsub.tests.models import Author, Post
+from pgpubsub.tests.models import Author, Post, Tag
 
 
 async def check_streaming():
-    """A trigger notification reaches a StreamingListener subscriber."""
+    """Trigger notifications reach StreamingListener subscribers, with and
+    without a processing listener on the channel."""
     def create_author():
         try:
             return Author.objects.create(name='Streamed Author')
@@ -41,6 +42,25 @@ async def check_streaming():
 
     if notification.payload.new.name != 'Streamed Author':
         raise RuntimeError(f'Unexpected streamed payload: {notification.payload}')
+
+    # TagTriggerChannel has a trigger but no processing listener at all.
+    def create_tag():
+        try:
+            return Tag.objects.create(name='streamed-tag')
+        finally:
+            connections.close_all()
+
+    listener = StreamingListener([TagTriggerChannel])
+    await listener.start()
+    try:
+        async with listener.stream(TagTriggerChannel) as notifications:
+            await sync_to_async(create_tag, thread_sensitive=False)()
+            notification = await asyncio.wait_for(anext(notifications), 10)
+    finally:
+        await listener.stop()
+
+    if notification.payload.new.name != 'streamed-tag':
+        raise RuntimeError(f'Unexpected streamed tag: {notification.payload}')
 
 
 def main():

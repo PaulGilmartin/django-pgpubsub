@@ -22,6 +22,12 @@
   live notifications from ASGI processes to open requests, for example as
   server-sent events. A single-channel `stream(Channel)` yields typed payloads.
   See "Streaming Listeners" in the documentation.
+- Add `post_insert_trigger` and the other `*_trigger` functions, and
+  `register_trigger`, to install a trigger channel's Postgres trigger without
+  declaring a processing listener, so a channel which is only streamed needs no
+  `listen` worker or placeholder listener function. Channels with no processing
+  listener can be passed to `StreamingListener`, whose `channels` argument is
+  now required.
 - Add type annotations, checked with strict `mypy`.
 - Consume PostgreSQL notifications directly from Psycopg 3 protocol input.
   Listener polling no longer executes a dummy `SELECT 1` query.

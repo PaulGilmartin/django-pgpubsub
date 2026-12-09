@@ -55,6 +55,12 @@ class Post(models.Model):
         return post
 
 
+class Tag(models.Model):
+    # Only consumed by a streaming listener: its channel has a trigger but no
+    # processing listener.
+    name = models.TextField()
+
+
 class Parent(models.Model):
     key = models.AutoField(primary_key=True, editable=False)
 

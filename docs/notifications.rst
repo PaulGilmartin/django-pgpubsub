@@ -104,3 +104,9 @@ Note that postgres ensures that notifications sent via ``NOTIFY`` are only sent 
 created them is committed, we can be sure that in our example our newly
 created ``Author`` will be safely in the database before the listener process attempts to
 associate a ``Post`` to it.
+
+.. note::
+
+    The trigger does not depend on the listener function. If we only want to
+    stream the notifications (see :ref:`streaming`) we can declare the trigger
+    on its own with ``pgpubsub.post_insert_trigger(AuthorTriggerChannel)``.

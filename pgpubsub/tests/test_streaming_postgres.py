@@ -21,8 +21,11 @@ from pgpubsub.tests.channels import (
     AuthorTriggerChannel,
     PostReads,
     PostReadsPayload,
+    ReadsPayload,
+    StreamOnlyReads,
+    TagTriggerChannel,
 )
-from pgpubsub.tests.models import Author
+from pgpubsub.tests.models import Author, Tag
 
 T = TypeVar('T')
 
@@ -85,6 +88,44 @@ def test_a_trigger_notification_carries_a_typed_model_payload():
         assert payload.old is None
         assert isinstance(payload.new, Author)
         assert payload.new.name == 'Billy'
+
+    asyncio.run(run())
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_channel_with_only_a_trigger_streams_without_a_listener():
+    async def run():
+        listener = StreamingListener([TagTriggerChannel])
+        await listener.start()
+        try:
+            async with listener.stream(TagTriggerChannel) as notifications:
+                await _in_thread(Tag.objects.create, name='python')
+                notification = await _next(notifications)
+        finally:
+            await listener.stop()
+
+        assert notification.channel is TagTriggerChannel
+        assert notification.payload.old is None
+        assert notification.payload.new.name == 'python'
+
+    asyncio.run(run())
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_notify_only_channel_without_a_listener_can_be_streamed():
+    async def run():
+        listener = StreamingListener([StreamOnlyReads])
+        await listener.start()
+        payload = ReadsPayload(model_id=3, model_type='Post')
+        try:
+            async with listener.stream(StreamOnlyReads) as notifications:
+                await _in_thread(notify, StreamOnlyReads, payload)
+                notification = await _next(notifications)
+        finally:
+            await listener.stop()
+
+        assert notification.channel is StreamOnlyReads
+        assert notification.payload == payload
 
     asyncio.run(run())
 

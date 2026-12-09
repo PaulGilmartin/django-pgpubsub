@@ -119,9 +119,11 @@ class ChannelNotification(Generic[PayloadType]):
 
     @classmethod
     def from_notify(
-        cls, notification: Notify
+        cls,
+        notification: Notify,
+        channels: Iterable[type[BaseChannel[Payload]]] = (),
     ) -> ChannelNotification[Payload]:
-        return channel_notification_from_notify(notification)
+        return channel_notification_from_notify(notification, channels)
 
 
 class Channel(BaseChannel[PayloadType], Generic[PayloadType]):
@@ -300,9 +302,24 @@ class TriggerChannel(
 
 def channel_notification_from_notify(
     notification: Notify,
+    channels: Iterable[type[BaseChannel[Payload]]] = (),
 ) -> ChannelNotification[Payload]:
-    """Build a typed notification envelope from a psycopg notification."""
-    channel_cls, _ = BaseChannel.get(notification.channel)
+    """Build a typed notification envelope from a psycopg notification.
+
+    The channel is looked up among ``channels`` first, then among the channels
+    with processing listeners. A streaming listener passes its own channels
+    because a channel which is only streamed has no processing listener.
+    """
+    channel_cls = next(
+        (
+            candidate
+            for candidate in channels
+            if candidate.listen_safe_name() == notification.channel
+        ),
+        None,
+    )
+    if channel_cls is None:
+        channel_cls, _ = BaseChannel.get(notification.channel)
     channel = channel_cls.build_from_payload(
         notification.payload,
         callbacks=[],
@@ -366,6 +383,17 @@ def locate_channel(channel: ChannelReference) -> type[BaseChannel[Payload]]:
     return located
 
 
+def _registered_subclasses(
+    requested_channels: list[type[BaseChannel[Payload]]],
+) -> list[type[BaseChannel[Payload]]]:
+    """The channels with processing listeners which subclass any requested one."""
+    return [
+        cast(type[BaseChannel[Payload]], channel)
+        for channel in registry
+        if issubclass(channel, tuple(requested_channels))
+    ]
+
+
 def resolve_channels(
     channels: Iterable[ChannelReference] | None = None,
 ) -> list[type[BaseChannel[Payload]]]:
@@ -373,12 +401,30 @@ def resolve_channels(
     if channels is None:
         resolved_channels = list(registry)
     else:
-        requested_channels = [locate_channel(channel) for channel in channels]
-        resolved_channels = [
-            channel
-            for channel in registry
-            if issubclass(channel, tuple(requested_channels))
-        ]
+        resolved_channels = _registered_subclasses(
+            [locate_channel(channel) for channel in channels]
+        )
+
+    if not resolved_channels:
+        raise ChannelNotFound()
+
+    return resolved_channels
+
+
+def resolve_streaming_channels(
+    channels: Iterable[ChannelReference],
+) -> list[type[BaseChannel[Payload]]]:
+    """Resolve the channels a streaming listener may listen to.
+
+    Unlike resolve_channels(), the requested channels do not need a processing
+    listener: a channel which is only streamed has no callbacks, so it is not in
+    the registry. Registered subclasses of a requested channel are included.
+    """
+    requested_channels = [locate_channel(channel) for channel in channels]
+    # dict.fromkeys de-duplicates while keeping the requested channels first.
+    resolved_channels = list(
+        dict.fromkeys(requested_channels + _registered_subclasses(requested_channels))
+    )
 
     if not resolved_channels:
         raise ChannelNotFound()

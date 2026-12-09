@@ -70,6 +70,39 @@ Listeners
 .. autofunction:: pgpubsub.set_notification_context
 
 
+Triggers
+--------
+
+These install the Postgres trigger of a ``TriggerChannel`` without registering
+a processing listener, for example for a channel which is only streamed.
+
+.. autofunction:: pgpubsub.register_trigger
+
+
+.. autofunction:: pgpubsub.pre_save_trigger
+
+
+.. autofunction:: pgpubsub.post_save_trigger
+
+
+.. autofunction:: pgpubsub.pre_insert_trigger
+
+
+.. autofunction:: pgpubsub.post_insert_trigger
+
+
+.. autofunction:: pgpubsub.pre_update_trigger
+
+
+.. autofunction:: pgpubsub.post_update_trigger
+
+
+.. autofunction:: pgpubsub.pre_delete_trigger
+
+
+.. autofunction:: pgpubsub.post_delete_trigger
+
+
 Notifiers
 ---------
 

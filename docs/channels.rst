@@ -89,6 +89,26 @@ logic we need to define on a trigger channel is the ``model`` class-level
 attribute.
 
 
+Installing the trigger
+----------------------
+
+A ``TriggerChannel`` only describes the notifications. The Postgres trigger
+which sends them is installed when we declare it, either directly under the
+channel (when the channel is only streamed, or has no listener of its own yet):
+
+.. code-block:: python
+
+    import pgpubsub
+
+    pgpubsub.post_insert_trigger(AuthorTriggerChannel)
+
+or implicitly by declaring a processing listener, since the ``post_insert_listener``
+decorator (see :doc:`listeners`) installs the same trigger. We need to run
+``makemigrations`` and ``migrate`` after either, and the module which declares
+it must be imported in the app's ``AppConfig.ready()``. See :ref:`streaming`
+for a channel which is only streamed.
+
+
 Model Migrations
 ----------------------------
 

@@ -9,7 +9,7 @@ from pgpubsub.channel import (
     ChannelNotification,
     ChannelReference,
     Payload,
-    resolve_channels,
+    resolve_streaming_channels,
 )
 
 
@@ -18,10 +18,10 @@ logger = logging.getLogger(__name__)
 
 async def listen_to_channels_async(
     connection: AsyncConnection,
-    channels: Iterable[ChannelReference] | None = None,
+    channels: Iterable[ChannelReference],
 ) -> None:
     """Subscribe an async psycopg connection to the selected channels."""
-    resolved_channels = resolve_channels(channels)
+    resolved_channels = resolve_streaming_channels(channels)
 
     async with connection.transaction():
         async with connection.cursor() as cursor:
@@ -31,6 +31,7 @@ async def listen_to_channels_async(
 
 async def receive_notifications(
     connection: AsyncConnection,
+    channels: Iterable[type[BaseChannel[Payload]]] = (),
 ) -> AsyncGenerator[ChannelNotification[Payload], None]:
     """Yield deserialized notifications without blocking the event loop.
 
@@ -44,7 +45,9 @@ async def receive_notifications(
             # to stream.
             continue
         try:
-            channel_notification = ChannelNotification.from_notify(notification)
+            channel_notification = ChannelNotification.from_notify(
+                notification, channels
+            )
         except Exception:
             # One bad payload must not take down the shared connection and
             # every open stream with it.

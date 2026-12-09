@@ -85,7 +85,9 @@ and ``new`` model instances (and optionally ``context``) described in the
 previous section.
 
 Note that declaring a trigger-based listener in the manner above *actually
-writes a postgres-trigger to our database*. This is achieved by
+writes a postgres-trigger to our database*. (The trigger can also be declared
+on its own, without a listener, with functions such as ``post_insert_trigger``:
+see :doc:`channels`.) This is achieved by
 leveraging the ``django-pgtrigger`` library to write a pg-trigger
 which will send a payload using the postgres ``NOTIFY`` command
 whenever an ``Author`` object is inserted into the database. Note that
