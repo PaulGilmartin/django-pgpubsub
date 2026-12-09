@@ -133,6 +133,7 @@ sphinx-rtd-theme = ">=3.1.0,<4"
 temple = "*"
 tox = ">=4.34.1,<5"
 zipp = ">=3.23.0,<4"
+furo = ">=2024.8"
 
 [tool.pytest.ini_options]
 xfail_strict = true

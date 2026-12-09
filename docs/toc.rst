@@ -18,11 +18,11 @@ Table of Contents
    channels
    listeners
    listening
-   streaming
    notifications
    exactly_once_messaging
    recovery
    payload_context
+   streaming
 
 
 .. toctree::
@@ -32,4 +32,3 @@ Table of Contents
    typed_payloads_upgrade
    api
    release_notes
-   contributing

@@ -4,12 +4,12 @@ Payload Context
 ===============
 
 Sometimes it is beneficial to pass some contextual information from the trigger
-to the trigger listener along the payload. Examples are:
+to the processing listener along the payload. Examples are:
 
 - tracing information that allows to track complex request processing in a
   multi component system
 - in a multitenant system a tenant information to be able to identify the
-  tenant that peformed an operation that triggered a notification
+  tenant that performed an operation that triggered a notification
 
 
 This can be done by using **Payload Context**. This feature includes:
@@ -33,11 +33,11 @@ passed using ``pgpubsub.set_notification_context`` function.
 
 The setting is effective till the connection is closed. Alternatively the
 setting ``PGPUBSUB_TX_BOUND_NOTIFICATION_CONTEXT=True`` can be used to clean
-the context at the end of the current transanction.
+the context at the end of the current transaction.
 
 
-Filter by ``context`` field in the trigger listener
----------------------------------------------------
+Filter by ``context`` field in the processing listener
+------------------------------------------------------
 
 Note: that the filtering is currently supported only for stored notifications that is
 only for channels with ``lock_notifications = True``.
@@ -59,8 +59,8 @@ the option ``PGPUBSUB_LISTENER_FILTER`` to its fully qualified class name.
 This configuration will skip any notifications that do not have ``tenant`` field
 equal to ``my-tenant`` in the payload's ``context`` field.
 
-Pass ``context`` field to the trigger listener callback
--------------------------------------------------------
+Pass ``context`` field to the listener callback
+-----------------------------------------------
 
 To enable this set ``PGPUBSUB_PASS_CONTEXT_TO_LISTENERS`` to ``True`` in django
 settings. The context is then available as ``payload.context`` in the

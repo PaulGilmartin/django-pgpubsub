@@ -1,20 +1,23 @@
 django-pgpubsub
 ===============
 
-``django-pgpubsub`` provides a framework for building an asynchronous
-and distributed message processing network on top of a Django application
-using a PostgreSQL database. This is achieved by leveraging Postgres'
+``django-pgpubsub`` turns Postgres'
 `LISTEN/NOTIFY <https://www.postgresql.org/docs/current/sql-notify.html>`__
-protocol to build a message queue at the database layer.
-The simple user-friendly interface,
-minimal infrastructural requirements and the ability to leverage Postgres'
-transactional behaviour to achieve exactly-once messaging, makes
-``django-pgpubsub`` a solid choice as a lightweight alternative to AMPQ
-messaging services, such as
-`Celery <https://docs.celeryq.dev/en/stable/search.html?q=ampq>`__.
+protocol into two things for a Django application, with no extra
+infrastructure:
 
-Define channels once. Then process their notifications in background listener
-workers, stream them to the web requests which are open right now, or do both.
+- **Live updates from the database straight to the browser.** We can stream
+  notifications to open web requests as server-sent events, with no background
+  worker, polling or message broker in between.
+
+- **An asynchronous, distributed message processing network.** We can run our
+  python callbacks in background worker processes, with exactly-once processing
+  and recovery. The simple user-friendly interface, minimal infrastructural
+  requirements and the ability to leverage Postgres' transactional behaviour
+  make this a solid, lightweight alternative to AMQP messaging services, such as
+  `Celery <https://docs.celeryq.dev/en/stable/search.html?q=amqp>`__.
+
+Define a channel once and use it either way, or both at the same time.
 See :ref:`listener_modes`.
 
 
@@ -28,11 +31,18 @@ Primary Authors
 Highlights
 ----------
 
+- **Stream Live Updates to the Browser**: an ASGI process holds one database
+  connection which ``LISTEN``\ s for notifications and pushes each one to every
+  open browser, for example as server-sent events. There is no background
+  worker to run and no polling: a row is inserted and the page updates.
+  Adding another browser never opens another database connection.
+  See :ref:`streaming`.
+
 - **Minimal Operational Infrastructure**: If you're already running a Django application
   on top of a Postgres database, the installation of this library is the sum total
-  of the operational work required to implement a framework for a distributed
-  message processing framework. No additional frameworks or technologies
-  are required.
+  of the operational work required to stream live updates or to implement a
+  distributed message processing framework. No additional frameworks or
+  technologies are required.
 
 - **Integration with Postgres Triggers (via django-pgtrigger)**:
   To quote the `official <https://www.postgresql.org/docs/current/sql-notify.html>`__
@@ -54,7 +64,7 @@ Highlights
   on something at the application layer (for example, a ``post_save`` signal,
   which could easily be missed if the ``bulk_create`` method was used).
 
-- **Lightweight Polling**: we make use of the Postgres ``LISTEN/NOTIFY``
+- **Lightweight Polling**: in both modes, we make use of the Postgres ``LISTEN/NOTIFY``
   protocol to achieve notification polling without database queries while
   waiting for messages. Version 2.0 consumes pending protocol input directly
   from Psycopg 3 instead of executing a dummy ``SELECT 1`` query.
@@ -75,7 +85,7 @@ Highlights
   a copy of each new notification in the database and mandating that a notification
   processor must obtain a postgres lock on that message before processing it.
   This allows us to have concurrent processes listening to the same message channel
-  with the guarantee that no two channels will act on the same notification. Moreover,
+  with the guarantee that no two listeners will act on the same notification. Moreover,
   the use of Django's ``.select_for_update(skip_locked=True)`` method allows
   concurrent listeners to continue processing incoming messages without waiting
   for lock-release events from other listening processes.
@@ -97,20 +107,24 @@ Limitations
 -----------
 
 - A database-based queue will not be capable of the same volume of throughput as a dedicated
-  AMPQ queue.
+  AMQP queue.
 
 - If a message is sent using Postgres' ``NOTIFY`` and no process is listening at that time,
-  the message is lost forever. Streaming listeners are always live only: they never replay. As explained in the **Durability and Recovery** section above,
+  the message is lost forever. As explained in the **Durability and Recovery** section above,
   pgpubsub can easily be configured so that we can replay "lost" messages, but this comes at the
   performance penalty of inserting a row into a table before sending each notification. This is the same
   penalty we must pay if we wish to have concurrent processes listening to the same channel without
-  duplicate notifcation processing, as explained in the **Exactly-once notification processing** section above.
+  duplicate notification processing, as explained in the **Exactly-once notification processing** section above.
+
+- Streaming listeners are live only: they never replay a notification which
+  was sent before a request started listening, and the stored notifications
+  above do not apply to them.
 
 
 Alternatives
 ------------
 
-- `Celery <https://docs.celeryq.dev/en/stable/search.html?q=ampq>`__: The canonical distributed message processing library for django based applications. This can handle large volumes of throughput and is well tested in production.
+- `Celery <https://docs.celeryq.dev/en/stable/search.html?q=amqp>`__: The canonical distributed message processing library for django based applications. This can handle large volumes of throughput and is well tested in production.
   It is however operationally quite heavy to maintain and set-up.
 
 - `Procrastinate <https://procrastinate.readthedocs.io/>`__: This was a library we discovered whilst developing ``pgpubsub`` which also implements a distributed message processing library using the Postgres ``LISTEN/NOTIFY`` protocol. Whilst ``Procrastinate`` is well tested and offers several features which are not currently offered by ``pgpubsub``, we believe that the interface of ``pgpubsub`` coupled with the integration with django and Postgres triggers make our library a good alternative for certain use cases.
@@ -141,31 +155,6 @@ be added to the app's database via the usual django ``migrate`` command.
 We should also add ``pgpubsub`` and ``pgtrigger`` into ``INSTALLED_APPS``.
 Additionally, if we wish to run the ``pgpubsub`` tests, we need to add
 ``pgpubsub.tests`` into ``INSTALLED_APPS`` too.
-
-
-Developing and Contributing
----------------------------
-
-For a quick end-to-end check against disposable PostgreSQL 16:
-
-.. code-block::
-
-    ./smoke_test/run.sh
-
-That script starts PostgreSQL, runs migrations, exercises the
-``AuthorTriggerChannel`` trigger path, and tears the database down.
-
-For the unit suite:
-
-.. code-block::
-
-    export DATABASE_URL=postgres://postgres:postgres@127.0.0.1:55432/django_pgpubsub
-    docker compose --project-name django-pgpubsub-tests -f smoke_test/docker-compose.yml up --detach --wait
-    poetry run pytest
-    docker compose --project-name django-pgpubsub-tests -f smoke_test/docker-compose.yml down --volumes
-
-The legacy ``docker compose up`` workflow remains available for interactive
-listener development with the application container.
 
 
 Minimal Example
@@ -202,7 +191,7 @@ We define our channel in our app's ``channels.py`` file by subclassing
 Define a Listener
 -----------------
 
-A *listener* is the function which processes notifications sent through a channel.
+A *processing listener* is the function which processes notifications sent through a channel.
 We define our listener in our app's ``listeners.py`` file as follows:
 
 .. code-block:: python
@@ -235,8 +224,8 @@ We define our listener in our app's ``listeners.py`` file as follows:
     ``pgpubsub.post_insert_trigger(AuthorTriggerChannel)``, which is all a
     channel needs if it is only streamed (see :ref:`streaming`).
 
-Finally, we must also ensure  that this listeners.py module is imported into the app's config
-class. In this example, our app is calls "tests":
+Finally, we must also ensure that this ``listeners.py`` module is imported into the app's config
+class. In this example, our app is called "tests":
 
 .. code-block:: python
 
@@ -263,3 +252,34 @@ we use the ``listen`` management command:
 
 Now whenever an ``Author`` is inserted into our database, our listener process creates
 a ``Post`` object referencing that ``Author``.
+
+Streaming the same channel to the browser needs no listener function and no
+worker. We only declare the trigger, with
+``pgpubsub.post_insert_trigger(AuthorTriggerChannel)``, and subscribe from an
+ASGI view. See :ref:`streaming`.
+
+
+Developing and Contributing
+===========================
+
+For a quick end-to-end check against disposable PostgreSQL 16:
+
+.. code-block::
+
+    ./smoke_test/run.sh
+
+That script starts PostgreSQL, runs migrations, and exercises both the
+processing and the streaming path for ``AuthorTriggerChannel``, before tearing
+the database down.
+
+For the unit suite:
+
+.. code-block::
+
+    export DATABASE_URL=postgres://postgres:postgres@127.0.0.1:55432/django_pgpubsub
+    docker compose --project-name django-pgpubsub-tests -f smoke_test/docker-compose.yml up --detach --wait
+    poetry run pytest
+    docker compose --project-name django-pgpubsub-tests -f smoke_test/docker-compose.yml down --volumes
+
+The legacy ``docker compose up`` workflow remains available for interactive
+listener development with the application container.

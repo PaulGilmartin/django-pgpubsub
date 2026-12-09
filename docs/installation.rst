@@ -27,6 +27,10 @@ We should also add ``pgpubsub`` and ``pgtrigger`` into ``INSTALLED_APPS``.
 If we wish to run the ``pgpubsub`` tests, we need to add
 ``pgpubsub.tests`` into ``INSTALLED_APPS`` too.
 
+Streaming listeners (see :ref:`streaming`) run inside an ASGI server, such as
+``uvicorn``, so they need an ASGI deployment of our Django project. Processing
+listeners have no such requirement.
+
 Psycopg 3
 ---------
 

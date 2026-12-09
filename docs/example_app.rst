@@ -36,4 +36,11 @@ to achieve the following aims (which are for illustrative purposes only):
   read per day.
 
 * To define a postgres-trigger to ensure that, whenever an ``Author`` object is created, a ``Post`` object is
-  asynchronously created for that author with the title "Test Post".
+  asynchronously created for that author with the content "Welcome! This is
+  your first post".
+
+We'll build this up over the next few pages: :doc:`channels`, :doc:`listeners`,
+:doc:`listening` and :doc:`notifications`. If we would rather push these
+notifications to the browser than process them in the background, see
+:ref:`streaming`.
+

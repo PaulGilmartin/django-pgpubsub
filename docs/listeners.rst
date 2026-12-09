@@ -8,7 +8,7 @@ command. (``pgpubsub`` also has *streaming listeners*, which hand live
 notifications to open web requests: see :ref:`streaming`.)
 
 A listener must be defined in our app's ``listeners.py`` file and must
-be declared using one of the decorators in ``pgpubsub.listen.py``.
+be declared using one of the decorators in ``pgpubsub/listeners.py``.
 These decorators are also responsible for pointing a listener function
 to listen to a particular channel. When a function is associated to a channel
 in this way, we say that function *listening* to that channel.

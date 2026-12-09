@@ -120,7 +120,7 @@ can still be deserialized and processed. Special handling is required when the
 migration is backward incompatible like making existing field mandatory.
 
 Let's look to the example how to do that and what tooling ``pgpubsub`` provides
-to facilitate that. Let's says we want to add a new mandatory text field
+to facilitate that. Let's say we want to add a new mandatory text field
 ``email`` to ``Author``.
 
 This is done in three steps (releases):
@@ -128,7 +128,7 @@ This is done in three steps (releases):
 1. New optional field is added. Application is modified so that new records
    always get a value in ``email`` field.
 2. Values are populated in the existing records.
-3. Fields is made mandatory.
+3. The field is made mandatory.
 
 Note that before release 2 is deployed and the migration that populates the
 field is applied modifications to some ``Author`` entities would produce
@@ -138,12 +138,12 @@ When release 3 is deployed the application may assume that every ``Author`` has
 ``email``. The problem is that the notifications produced before release 2 is
 deployed may be still not processed (for example the listener process was not
 run or there was an issue with the processing of some specific notification and
-it was skipped). In order to safely deploy release 3 the deployer need to know
+it was skipped). In order to safely deploy release 3 the deployer needs to know
 if there are any notifications that were created before django migrations of
 the release 2 were applied.
 
 To facilitate this ``Notification`` entity stores ``db_version`` field which
-contains the latest migration identier for the django app the ``Author`` is
+contains the latest migration identifier for the django app the ``Author`` is
 defined in. The deployer may check if there are any notifications with the old
 ``db_version`` before deploying version that potentially breaks backward
 compatibility in terms of the data structure.

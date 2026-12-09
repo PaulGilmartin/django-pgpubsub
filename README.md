@@ -9,8 +9,8 @@ protocol into two things for a Django application, with no extra infrastructure:
   worker, polling or message broker in between.
 - **An asynchronous, distributed message processing network.** Run your python
   callbacks in background worker processes, with exactly-once processing and
-  recovery, as a lightweight alternative to AMPQ messaging services such as
-  [Celery](https://docs.celeryq.dev/en/stable/search.html?q=ampq).
+  recovery, as a lightweight alternative to AMQP messaging services such as
+  [Celery](https://docs.celeryq.dev/en/stable/search.html?q=amqp).
 
 Define a channel once and use it either way, or both at the same time.
 
@@ -38,9 +38,9 @@ Highlights
 
 - **Minimal Operational Infrastructure**: If you're already running a Django application
   on top of a Postgres database, the installation of this library is the sum total
-  of the operational work required to implement a framework for a distributed
-  message processing framework. No additional frameworks or technologies
-  are required.
+  of the operational work required to stream live updates or to implement a
+  distributed message processing framework. No additional frameworks or
+  technologies are required.
 
 - **Integration with Postgres Triggers (via django-pgtrigger)**:
   To quote the [official](https://www.postgresql.org/docs/current/sql-notify.html)
@@ -62,7 +62,7 @@ Highlights
   on something at the application layer (for example, a ``post_save`` signal,
   which could easily be missed if the ``bulk_create`` method was used).
 
-- **Lightweight Polling**: we make use of the Postgres ``LISTEN/NOTIFY``
+- **Lightweight Polling**: in both modes, we make use of the Postgres ``LISTEN/NOTIFY``
   protocol to achieve notification polling without database queries while
   waiting for messages.
 
@@ -80,7 +80,7 @@ Highlights
   a copy of each new notification in the database and mandating that a notification
   processor must obtain a postgres lock on that message before processing it.
   This allows us to have concurrent processes listening to the same message channel
-  with the guarantee that no two channels will act on the same notification. Moreover,
+  with the guarantee that no two listeners will act on the same notification. Moreover,
   the use of Django's ``.select_for_update(skip_locked=True)`` method allows
   concurrent listeners to continue processing incoming messages without waiting
   for lock-release events from other listening processes.
@@ -115,10 +115,6 @@ The tested combinations are:
 - Django 4.2 and 5.2 on Python 3.10 through 3.13.
 - Django 6.0 on Python 3.12 through 3.14.
 - Django 6.1 on Python 3.14.
-
-Version 2.0 reads notifications directly from Psycopg 3's connection socket.
-Polling no longer executes the dummy ``SELECT 1`` query used by version 1.3.1's
-Psycopg 3 integration.
 
 Prerequisites
 -------------
@@ -286,8 +282,8 @@ so as to install the underlying trigger in the database.** The listener
 decorator installs the same trigger as ``post_insert_trigger``, so if we
 already declared that for streaming above, there is nothing more to add.
 
-Finally, we must also ensure  that this listeners.py module is imported into the app's config
-class. In this example, our app is calls "tests":
+Finally, we must also ensure that this listeners.py module is imported into the app's config
+class. In this example, our app is called "tests":
 
 ```python
 # tests/apps.py
