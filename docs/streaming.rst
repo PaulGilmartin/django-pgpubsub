@@ -128,10 +128,6 @@ shuts down it stops it. Every other request is passed to Django unchanged:
 .. code-block:: python
 
     # asgi.py
-    import os
-
-    os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'settings')
-
     from django.core.asgi import get_asgi_application
 
     from pgpubsub import StreamingListenerApplication

@@ -1,8 +1,9 @@
 django-pgpubsub
 ===============
 
-``django-pgpubsub`` turns Postgres' [LISTEN/NOTIFY](https://www.postgresql.org/docs/current/sql-notify.html)
-protocol into two things for a Django application, with no extra infrastructure:
+``django-pgpubsub`` builds on Postgres' [LISTEN/NOTIFY](https://www.postgresql.org/docs/current/sql-notify.html)
+protocol so that a Django application can react to changes in its database, with
+no extra infrastructure. It gives us:
 
 - **Live updates from the database straight to the browser.** Stream
   notifications to open web requests as server-sent events, with no background
@@ -139,9 +140,8 @@ Upgrading from 1.3.1 to 2.0.0
 
 Version 2.0.0 is a major release with breaking changes: new minimum Python,
 Django and Psycopg versions, and typed channel payloads. See
-[Installation](https://django-pgpubsub.readthedocs.io/en/latest/installation.html#upgrading-from-1-3-1)
-and [Upgrading to Typed Payloads](https://django-pgpubsub.readthedocs.io/en/latest/typed_payloads_upgrade.html)
-before upgrading.
+[Migrating to 2.0.0](https://django-pgpubsub.readthedocs.io/en/latest/upgrading.html)
+for exactly what changed and what to do about it.
 
 Two ways to listen
 ------------------
@@ -215,8 +215,10 @@ application = StreamingListenerApplication(
 )
 ```
 
-Finally, a view subscribes with ``stream()``. Streaming a single channel gives
-us a fully typed payload, so ``payload.new`` is an ``Author``:
+Finally, a view subscribes with ``stream()``. The payload of every trigger
+notification has an ``old`` and a ``new`` field, which are the row before and
+after the change (so for an insert, ``old`` is ``None``). Streaming a single
+channel gives us a fully typed payload, so ``payload.new`` is an ``Author``:
 
 ```python
 async def author_notifications(request: HttpRequest) -> StreamingHttpResponse:
@@ -238,7 +240,7 @@ docs on [choosing a listener mode](https://django-pgpubsub.readthedocs.io/en/lat
 and [streaming listeners](https://django-pgpubsub.readthedocs.io/en/latest/streaming.html)
 for slow clients, reconnecting and process topology.
 
-Processing notifications in the background
+Running background tasks from the database
 ------------------------------------------
 
 Now let's use ``pgpubsub`` to asynchronously create a ``Post`` row whenever an
@@ -321,45 +323,6 @@ The full documentation covers
 [streaming to open requests](https://django-pgpubsub.readthedocs.io/en/latest/streaming.html),
 [regular channels](https://django-pgpubsub.readthedocs.io/en/latest/channels.html)
 and [upgrading to typed payloads](https://django-pgpubsub.readthedocs.io/en/latest/typed_payloads_upgrade.html).
-
-Testing
-=======
-
-This repository includes a Docker-backed smoke test that exercises the trigger
-notification path end to end against PostgreSQL, through both a processing
-listener and a streaming listener.
-
-```shell
-./smoke_test/run.sh
-```
-
-The ``smoke_test`` directory contains:
-
-- ``docker-compose.yml``: a disposable PostgreSQL 16 service.
-- ``run.sh``: starts PostgreSQL, waits until it is healthy, runs migrations,
-  executes the smoke test, and tears the database down.
-- ``smoke_test.py``: creates an ``Author``, lets the Postgres trigger notify
-  ``AuthorTriggerChannel``, processes the notification, and asserts that the
-  welcome ``Post`` is created. It then checks that a streaming listener
-  receives a new ``Author`` notification.
-
-For the full unit suite against a local PostgreSQL database:
-
-```shell
-export DATABASE_URL=postgres://postgres:postgres@127.0.0.1:55432/django_pgpubsub
-docker compose --project-name django-pgpubsub-tests -f smoke_test/docker-compose.yml up --detach --wait
-poetry run pytest
-docker compose --project-name django-pgpubsub-tests -f smoke_test/docker-compose.yml down --volumes
-```
-
-To exercise the supported Python and Django matrix:
-
-```shell
-export DATABASE_URL=postgres://postgres:postgres@127.0.0.1:55432/django_pgpubsub
-docker compose --project-name django-pgpubsub-tox -f smoke_test/docker-compose.yml up --detach --wait
-poetry run tox
-docker compose --project-name django-pgpubsub-tox -f smoke_test/docker-compose.yml down --volumes
-```
 
 Live Demos
 ==========

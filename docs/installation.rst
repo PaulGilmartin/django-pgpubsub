@@ -45,26 +45,5 @@ database transaction merely to receive notifications.
 Upgrading from 1.3.1
 --------------------
 
-Version 2.0.0 contains the following breaking support changes:
-
-* Python 3.7 through 3.9 are no longer supported.
-* Django versions before 4.2 are no longer supported.
-* Psycopg 2 support has been removed.
-* ``PGPUBSUB_USE_PSYCOPG_V3`` has been removed.
-* django-pgtrigger 4.17.0 or later is required.
-* Channels use typed payloads: see :doc:`typed_payloads_upgrade`.
-
-Upgrade with::
-
-    pip uninstall psycopg2 psycopg2-binary
-    pip install --upgrade "django-pgpubsub==2.0.0" "psycopg[binary]>=3.3.9"
-    python manage.py migrate
-
-Applications already using Psycopg 3 on a supported Python and Django
-combination do not need changes for the dependency upgrade itself. Remove
-``PGPUBSUB_USE_PSYCOPG_V3`` from deployment configuration before restarting
-listener processes.
-
-Version 2.0.0 also introduces typed channel payloads, which **do** require
-code changes to channels, ``notify`` calls and listener functions. See
-:doc:`typed_payloads_upgrade` and upgrade everything in one deployment.
+Version 2.0.0 contains breaking changes. See :doc:`upgrading` for what changed
+and what to do about each change.

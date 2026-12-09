@@ -1,10 +1,10 @@
 django-pgpubsub
 ===============
 
-``django-pgpubsub`` turns Postgres'
+``django-pgpubsub`` builds on Postgres'
 `LISTEN/NOTIFY <https://www.postgresql.org/docs/current/sql-notify.html>`__
-protocol into two things for a Django application, with no extra
-infrastructure:
+protocol so that a Django application can react to changes in its database,
+with no extra infrastructure. It gives us:
 
 - **Live updates from the database straight to the browser.** We can stream
   notifications to open web requests as server-sent events, with no background
@@ -160,25 +160,36 @@ Additionally, if we wish to run the ``pgpubsub`` tests, we need to add
 Minimal Example
 ===============
 
-Let's get a brief overview of how to use ``pgpubsub`` to asynchronously
-create a ``Post`` row whenever an ``Author`` row is inserted into the
-database. For this example, our notifying event will come from a
-postgres trigger, but this is not a requirement for all notifying events.
-A more detailed version of this example, and an example which
-does not use a postgres trigger, can be found in the
-:ref:`example_app` section.
+Let's get a brief overview of how to use ``pgpubsub`` with a single channel.
+There are two ways to consume it, which we describe in turn: streaming every
+new ``Author`` to the browser, and asynchronously creating a ``Post`` row in a
+background worker whenever an ``Author`` row is inserted into the database.
+For these examples, our notifying event will come from a postgres trigger,
+but this is not a requirement for all notifying events. A more detailed
+version of the second example, and an example which does not use a postgres
+trigger, can be found in the :ref:`example_app` section.
 
+
+Streaming Live Updates to the Browser
+-------------------------------------
+
+Suppose we want a page which shows new ``Author`` rows the moment they're
+inserted. With a *streaming listener*, our ASGI server keeps a single database
+connection ``LISTEN``\ ing to a channel and pushes each notification to every
+open browser, for example as server-sent events. No background worker is
+involved.
 
 Define a Channel
-----------------
+~~~~~~~~~~~~~~~~
 
 Channels are the medium through which we send notifications.
 We define our channel in our app's ``channels.py`` file by subclassing
-``TriggerChannel`` for our model:
-
+``TriggerChannel`` for our model, and we declare the trigger which sends the
+notifications under it:
 
 .. code-block:: python
 
+    import pgpubsub
     from pgpubsub.channel import TriggerChannel
     from pgpubsub.tests.models import Author
 
@@ -187,9 +198,68 @@ We define our channel in our app's ``channels.py`` file by subclassing
         model = Author
 
 
+    pgpubsub.post_insert_trigger(AuthorTriggerChannel)
+
+As with ``django-pgtrigger``, we need to run ``makemigrations`` and ``migrate``
+after declaring a trigger, and ``channels`` must be imported in our app's
+``AppConfig.ready()`` so that the trigger is registered at startup.
+
+Start the Streaming Listener
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+We create one ``StreamingListener`` and wrap our ASGI application with
+``StreamingListenerApplication``, which starts the listener when the server
+starts and stops it when the server shuts down:
+
+.. code-block:: python
+
+    # streaming.py
+    from pgpubsub import StreamingListener
+    from pgpubsub.tests.channels import AuthorTriggerChannel
+
+    streaming_listener = StreamingListener(channels=[AuthorTriggerChannel])
+
+
+    # asgi.py
+    from django.core.asgi import get_asgi_application
+    from pgpubsub import StreamingListenerApplication
+
+    application = StreamingListenerApplication(
+        get_asgi_application(),
+        streaming_listener,
+    )
+
+Subscribe from a View
+~~~~~~~~~~~~~~~~~~~~~
+
+Finally, a view subscribes with ``stream()``. The payload of every trigger
+notification has an ``old`` and a ``new`` field, which are the row before and
+after the change (so for an insert, ``old`` is ``None``). Streaming a single
+channel gives us a fully typed payload, so ``payload.new`` is an ``Author``:
+
+.. code-block:: python
+
+    async def author_notifications(request: HttpRequest) -> StreamingHttpResponse:
+        async def events() -> AsyncIterator[str]:
+            async with streaming_listener.stream(AuthorTriggerChannel) as notifications:
+                async for notification in notifications:
+                    author = notification.payload.new
+                    yield f'event: author\ndata: {json.dumps({"id": author.pk})}\n\n'
+
+        return StreamingHttpResponse(events(), content_type='text/event-stream')
+
+Now whenever an ``Author`` is inserted into our database, every open page
+receives it straight away. See :ref:`streaming` for the full guide.
+
+
+Running Background Tasks from the Database
+------------------------------------------
+
+Now let's use the same ``AuthorTriggerChannel`` to asynchronously create a
+``Post`` row whenever an ``Author`` row is inserted into the database.
 
 Define a Listener
------------------
+~~~~~~~~~~~~~~~~~
 
 A *processing listener* is the function which processes notifications sent through a channel.
 We define our listener in our app's ``listeners.py`` file as follows:
@@ -219,10 +289,9 @@ We define our listener in our app's ``listeners.py`` file as follows:
 
     Since ``AuthorTriggerChannel`` is a trigger-based channel, we need
     to perform a ``migrate`` command after first defining the above listener
-    so as to install the underlying trigger in the database. The same trigger
-    can be declared without a listener using
-    ``pgpubsub.post_insert_trigger(AuthorTriggerChannel)``, which is all a
-    channel needs if it is only streamed (see :ref:`streaming`).
+    so as to install the underlying trigger in the database. The listener
+    decorator installs the same trigger as ``post_insert_trigger``, so if we
+    already declared that for streaming above, there is nothing more to add.
 
 Finally, we must also ensure that this ``listeners.py`` module is imported into the app's config
 class. In this example, our app is called "tests":
@@ -239,10 +308,9 @@ class. In this example, our app is called "tests":
         def ready(self) -> None:
             import pgpubsub.tests.listeners
 
-
-
 Start Listening
----------------
+~~~~~~~~~~~~~~~
+
 To have our listener function listen for notifications on the ``AuthorTriggerChannel``,
 we use the ``listen`` management command:
 
@@ -252,11 +320,6 @@ we use the ``listen`` management command:
 
 Now whenever an ``Author`` is inserted into our database, our listener process creates
 a ``Post`` object referencing that ``Author``.
-
-Streaming the same channel to the browser needs no listener function and no
-worker. We only declare the trigger, with
-``pgpubsub.post_insert_trigger(AuthorTriggerChannel)``, and subscribe from an
-ASGI view. See :ref:`streaming`.
 
 
 Developing and Contributing
@@ -272,6 +335,16 @@ That script starts PostgreSQL, runs migrations, and exercises both the
 processing and the streaming path for ``AuthorTriggerChannel``, before tearing
 the database down.
 
+The ``smoke_test`` directory contains:
+
+* ``docker-compose.yml``: a disposable PostgreSQL 16 service.
+* ``run.sh``: starts PostgreSQL, waits until it is healthy, runs migrations,
+  executes the smoke test, and tears the database down.
+* ``smoke_test.py``: creates an ``Author``, lets the Postgres trigger notify
+  ``AuthorTriggerChannel``, processes the notification, and asserts that the
+  welcome ``Post`` is created. It then checks that a streaming listener
+  receives a new ``Author`` notification.
+
 For the unit suite:
 
 .. code-block::
@@ -280,6 +353,15 @@ For the unit suite:
     docker compose --project-name django-pgpubsub-tests -f smoke_test/docker-compose.yml up --detach --wait
     poetry run pytest
     docker compose --project-name django-pgpubsub-tests -f smoke_test/docker-compose.yml down --volumes
+
+To exercise the supported Python and Django matrix:
+
+.. code-block::
+
+    export DATABASE_URL=postgres://postgres:postgres@127.0.0.1:55432/django_pgpubsub
+    docker compose --project-name django-pgpubsub-tox -f smoke_test/docker-compose.yml up --detach --wait
+    poetry run tox
+    docker compose --project-name django-pgpubsub-tox -f smoke_test/docker-compose.yml down --volumes
 
 The legacy ``docker compose up`` workflow remains available for interactive
 listener development with the application container.
