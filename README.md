@@ -338,3 +338,17 @@ listener function. Note how only one processes is able to process any given
 notification:
 
 https://user-images.githubusercontent.com/18212082/165823588-df91e84a-47f2-4220-8999-8556665e3de3.mov
+
+
+Streaming Database Events to the Browser
+----------------------------------------
+
+Below we trigger a motion sensitive camera attached to a raspberry Pi and capture a video. It sends the video to a Django backend, which stores the result and uses django-pgpubsub to stream it directly to the browser.
+
+
+https://github.com/user-attachments/assets/752d8a9e-37df-49ec-a142-ff48f1c9bb4c
+
+
+
+
+
