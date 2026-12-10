@@ -343,7 +343,7 @@ https://user-images.githubusercontent.com/18212082/165823588-df91e84a-47f2-4220-
 Streaming Database Events to the Browser
 ----------------------------------------
 
-Below we trigger a motion sensitive camera attached to a raspberry Pi and capture a video. It sends the video to a Django backend, which stores the result and uses django-pgpubsub to stream it directly to the browser.
+A motion-activated camera on a Raspberry Pi records a clip and posts it to a Django backend. The backend persists the video and publishes a notification through django-pgpubsub (Postgres LISTEN/NOTIFY), which delivers it to connected browsers in real time.
 
 
 https://github.com/user-attachments/assets/752d8a9e-37df-49ec-a142-ff48f1c9bb4c
